@@ -189,6 +189,82 @@ for texto, esperado in [("MELHORES MOMENTOS", 1),
 checa("titulo vazio nao desenha nada", linhas_do_titulo("   ") == 0)
 
 
+# ── Escala do modo "Vertical (Shorts)" ────────────────────────────────────────
+#
+# Era 0.937 (herdado de VIDEO_SCALE_RATIO_VERTICAL), deixando ~34px de sobra de
+# cada lado para aparecer a borda que a mascara antiga desenhava. A mascara
+# atual nao tem borda, entao o clipe vai de parede a parede.
+#
+# A escala tambem tinha que passar a ser travada pela LARGURA: quando era pela
+# altura, um clipe mais alto que 9:16 encolhia e sobrava borda lateral mesmo
+# com ratio 1.0.
+
+print("\nescala do modo shorts (parede a parede):")
+
+from config import WIDTH, HEIGHT, RANKING_SHORTS_SCALE_RATIO
+
+
+def largura_do_clipe(iw, ih):
+    """Reproduz o scale={scale_w}:-2 que o filtro do modo shorts aplica."""
+    return int(WIDTH * RANKING_SHORTS_SCALE_RATIO)
+
+
+checa("ratio do modo shorts e 1.0 (sem moldura)", RANKING_SHORTS_SCALE_RATIO == 1.0,
+      f"\n    esta em {RANKING_SHORTS_SCALE_RATIO}")
+
+for nome, (iw, ih) in {"Short 9:16": (1080, 1920),
+                       "Reel mais alto que 9:16": (1080, 2340),
+                       "Quadrado 1:1": (1080, 1080),
+                       "Paisagem 16:9": (1920, 1080)}.items():
+    checa(f"{nome}: sem sobra lateral", largura_do_clipe(iw, ih) == WIDTH,
+          f"\n    clipe com {largura_do_clipe(iw, ih)}px num quadro de {WIDTH}px")
+
+alt_9_16 = round(WIDTH * 1920 / 1080 / 2) * 2
+checa("Short 9:16 encaixa exato, sem corte nem faixa preta", alt_9_16 == HEIGHT,
+      f"\n    altura resultante {alt_9_16} para um quadro de {HEIGHT}")
+
+# Roda o filtro de verdade no ffmpeg e mede se sobrou coluna preta na lateral.
+# E o unico jeito de provar que a escala trava pela largura: um clipe mais alto
+# que 9:16 passava no teste aritmetico acima e ainda assim saia com borda,
+# porque a escala antiga era feita pela altura.
+
+def colunas_pretas_na_lateral(iw, ih):
+    """Monta um clipe iw x ih, aplica o filtro do modo shorts, mede as bordas."""
+    import subprocess, tempfile as _tf
+    from config import RANKING_FPS
+    scale_w = int(WIDTH * RANKING_SHORTS_SCALE_RATIO)
+    quadro = os.path.join(_tf.mkdtemp(prefix="mt_shorts_"), "f.png")
+    filtro = (
+        f"color=c=black:s={WIDTH}x{HEIGHT}:r={RANKING_FPS}[bg_black];"
+        f"[0:v]scale={scale_w}:-2:flags=lanczos[vid];"
+        f"[bg_black][vid]overlay=(W-w)/2:(H-h)/2+0:shortest=1[cur]"
+    )
+    # Fonte vermelha solida de proposito: com testsrc o proprio padrao tem
+    # regioes pretas e nao daria para separar borda de conteudo.
+    r = subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", f"color=c=red:size={iw}x{ih}:rate=1:duration=1",
+         "-filter_complex", filtro, "-map", "[cur]", "-frames:v", "1", quadro],
+        capture_output=True, timeout=120)
+    if r.returncode != 0 or not os.path.exists(quadro):
+        return f"ffmpeg falhou: {r.stderr.decode('utf-8', 'replace')[-200:]}"
+
+    from PIL import Image
+    img = Image.open(quadro).convert("RGB")
+    meio = img.height // 2
+    esq = next(x for x in range(img.width) if img.getpixel((x, meio)) != (0, 0, 0))
+    dir_ = next(x for x in range(img.width - 1, -1, -1) if img.getpixel((x, meio)) != (0, 0, 0))
+    return (esq, img.width - 1 - dir_)
+
+
+for nome, (iw, ih) in {"Short 9:16": (1080, 1920),
+                       "Reel mais alto que 9:16": (1080, 2340),
+                       "Paisagem 16:9": (1920, 1080)}.items():
+    bordas = colunas_pretas_na_lateral(iw, ih)
+    checa(f"{nome}: render real sem coluna preta na lateral", bordas == (0, 0),
+          f"\n    sobrou {bordas} (esquerda, direita) em pixels")
+
+
 # ── 3. Ordem dos cortes ───────────────────────────────────────────────────────
 
 print("\nordem no video:")

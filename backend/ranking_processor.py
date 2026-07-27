@@ -24,7 +24,7 @@ from config import (
     RANKING_DURACAO_BASE_PROP, RANKING_TRANSICAO_DUR_S,
     RANKING_BADGE_FONT_SIZE, RANKING_BADGE_COR,
     RANKING_BADGE_TOP_FRAC, RANKING_TARGET_LUFS, RANKING_FPS,
-    RANKING_TITLE_WIDTH_RATIO,
+    RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
 )
@@ -370,10 +370,13 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     if "/shorts/" in link.lower() or "/reel/" in link.lower():
         layout_modo = "shorts"
 
-    # Se for modo shorts, usamos o scale de 0.937 para ambos (horizontal e vertical) para não cortar
+    # No modo shorts o clipe preenche a LARGURA inteira: as bordas laterais dele
+    # encostam nas bordas do quadro. A altura acompanha a proporção — sobra faixa
+    # preta em cima/embaixo se o clipe for menos alto que 9:16, e o excedente é
+    # cortado pela moldura se for mais alto.
     if layout_modo == "shorts":
-        scale_w = int(WIDTH * VIDEO_SCALE_RATIO_VERTICAL) # 1012
-        scale_h = int(HEIGHT * VIDEO_SCALE_RATIO_VERTICAL) # 1799
+        scale_w = int(WIDTH * RANKING_SHORTS_SCALE_RATIO)
+        scale_h = int(HEIGHT * RANKING_SHORTS_SCALE_RATIO)
     else:
         scale_w = int(WIDTH * VIDEO_SCALE_RATIO_HORIZONTAL) # 1782
         scale_h = int(HEIGHT * VIDEO_SCALE_RATIO_VERTICAL) # 1799
@@ -386,10 +389,13 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     i = 1
 
     if layout_modo == "shorts":
-        # Modo Shorts: Escala o vídeo (sem cortar/zoom) e posiciona no fundo preto simples, permitindo ajuste de video_y
+        # Modo Shorts: largura travada no quadro (parede a parede) e altura livre.
+        # Antes a escala era feita pela ALTURA quando o clipe era vertical, então
+        # um clipe mais alto que 9:16 encolhia e sobrava borda lateral mesmo com
+        # ratio 1.0. Travando pela largura, as laterais sempre encostam.
         filtros.append(
             f"color=c=black:s={WIDTH}x{HEIGHT}:r={RANKING_FPS}[bg_black];"
-            f"[0:v]scale='if(gt(iw,ih),{scale_w},-2)':'if(gt(iw,ih),-2,{scale_h})':flags=lanczos[vid];"
+            f"[0:v]scale={scale_w}:-2:flags=lanczos[vid];"
             f"[bg_black][vid]overlay=(W-w)/2:(H-h)/2+{video_y}:shortest=1[cur]"
         )
     else:

@@ -11,6 +11,12 @@ MASK_CENTER_Y = 1115
 # fiquem menores e suas laterais não sejam cortadas pelo overlay.
 VIDEO_SCALE_RATIO_VERTICAL = 0.937
 VIDEO_SCALE_RATIO_HORIZONTAL = 1.65
+# Modo "Vertical (Shorts)" do ranking/montagem: fração da LARGURA do quadro que
+# o clipe ocupa. Era 0.937 (herdado de VIDEO_SCALE_RATIO_VERTICAL), o que deixava
+# ~34px de sobra de cada lado para aparecer a borda que a máscara antiga
+# desenhava. A máscara atual não tem essa borda, então o clipe vai de parede a
+# parede. Baixe para <1.0 se algum dia a moldura voltar.
+RANKING_SHORTS_SCALE_RATIO = 1.0
 
 TITLE_FONT_SIZE  = 56   # px sobre 1080 largura ≈ 5.2% (espelhado no preview)
 TITLE_WIDTH_RATIO = 0.85

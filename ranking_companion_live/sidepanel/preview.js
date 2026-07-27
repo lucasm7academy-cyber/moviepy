@@ -170,15 +170,26 @@ function updateLivePreviewPlacement() {
   const imgW = livePreviewFrame.naturalWidth;
   const imgH = livePreviewFrame.naturalHeight;
 
-  const _W = 1080, _H = 1920, _VSCALE = 0.937;
+  // Espelha o backend. Antes esta aba aplicava _VSCALE sempre, ignorando o
+  // layout escolhido — o modo horizontal aparecia menor do que sai no vídeo.
+  const _W = 1080, _H = 1920, _VSCALE = 0.937, _HSCALE = 1.65, _SHORTS_SCALE = 1.0;
   const isHorizontal = imgW > imgH;
   let dispW, dispH;
-  
-  if (!isHorizontal) {
+
+  let layoutModo = (activeRankingData && activeRankingData.layout_modo) || "horizontal";
+  if (currentUrl && (currentUrl.includes("/shorts/") || currentUrl.includes("/reel/"))) {
+    layoutModo = "shorts";
+  }
+
+  if (layoutModo === "shorts") {
+    // Largura travada no quadro: as laterais do clipe encostam nas do vídeo.
+    dispW = _SHORTS_SCALE * _W;
+    dispH = dispW * (imgH / imgW);
+  } else if (!isHorizontal) {
     dispH = _VSCALE * _H;
     dispW = dispH * (imgW / imgH);
   } else {
-    dispW = _VSCALE * _W;
+    dispW = _HSCALE * _W;
     dispH = dispW * (imgH / imgW);
   }
   

@@ -1838,7 +1838,8 @@ function updateLivePreviewPlacement() {
   const imgW = livePreviewFrame.naturalWidth;
   const imgH = livePreviewFrame.naturalHeight;
 
-  const _W = 1080, _H = 1920, _VSCALE = 0.937, _HSCALE = 1.65;
+  // _SHORTS_SCALE espelha RANKING_SHORTS_SCALE_RATIO no backend.
+  const _W = 1080, _H = 1920, _VSCALE = 0.937, _HSCALE = 1.65, _SHORTS_SCALE = 1.0;
   let layoutModo = activeRankingData ? activeRankingData.layout_modo || "horizontal" : "horizontal";
 
   // Auto-detect Shorts mode from active item URL if layoutModo is horizontal
@@ -1854,14 +1855,11 @@ function updateLivePreviewPlacement() {
   let dispW, dispH;
 
   if (layoutModo === "shorts") {
-    // Modo Shorts (Ranking Normal): Escala usando _VSCALE (0.937) para ambos para caber sem cortar e posiciona em fundo preto simples
-    if (!isHorizontal) {
-      dispH = _VSCALE * _H;
-      dispW = dispH * (imgW / imgH);
-    } else {
-      dispW = _VSCALE * _W;
-      dispH = dispW * (imgH / imgW);
-    }
+    // Modo Shorts: largura travada no quadro (parede a parede), altura livre —
+    // igual ao scale={WIDTH}:-2 do backend. A sobra lateral de 0.937 existia
+    // para a borda da máscara antiga aparecer; a máscara atual não tem borda.
+    dispW = _SHORTS_SCALE * _W;
+    dispH = dispW * (imgH / imgW);
   } else {
     // Modo Horizontal (Live): Horizontal usa _HSCALE (1.65), Vertical usa _VSCALE (0.937)
     if (!isHorizontal) {
