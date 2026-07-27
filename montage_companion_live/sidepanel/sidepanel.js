@@ -1481,11 +1481,14 @@ async function queueAndProcessRanking() {
   try {
     updateStatus("Enfileirando...", "checking");
     
+    // Só este projeto vai para a fila. Antes havia também um POST em
+    // /api/ranking/process, que varre a lista e enfileira TODO rascunho em
+    // "editando" — gerar um vídeo arrastava junto todos os outros. Era
+    // inofensivo até a trava de edição existir; com ela, cada rascunho
+    // enfileirado virava somente leitura (cor não salvava, Enter não gravava).
+    // A chamada era redundante: o worker varre "na_fila" sozinho, sem parar.
     const queueRes = await fetch(`${API_URL}/api/ranking/${activeRankingId}/queue`, { method: "POST" });
     if (!queueRes.ok) throw new Error("Erro ao enfileirar");
-
-    const procRes = await fetch(`${API_URL}/api/ranking/process`, { method: "POST" });
-    if (!procRes.ok) throw new Error("Erro ao iniciar processador");
 
     showStatusMessage("Montagem enfileirada! Renderização iniciada.", "success");
     await checkApiConnection();

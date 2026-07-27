@@ -113,6 +113,33 @@ st, msg = status_do_erro(lambda: main.enfileirar_ranking(rk["id"]))
 checa("POST /queue funciona a partir de 'editando'", st is None and rk["status"] == "na_fila",
       f"\n    status={rk['status']!r}, devolveu {st}: {msg}")
 
+# Regressao: enfileirar UM projeto nao pode travar os outros.
+#
+# queueAndProcessRanking chamava /queue e depois /api/ranking/process, e essa
+# segunda rota varre a lista inteira enfileirando todo rascunho em "editando".
+# Sozinho isso era inofensivo; junto com a trava, gerar um video deixava todos
+# os outros rascunhos somente leitura — a cor nao salvava e o Enter nao gravava
+# o item. A extensao parou de chamar /process (o worker varre "na_fila" sozinho).
+print("\nenfileirar um projeto nao trava os outros:")
+main.lista_rankings.clear()
+alvo = main.criar_ranking(CreateRankingRequest(titulo_geral="vai processar", tipo="montagem"))
+main.adicionar_item(alvo["id"])
+rascunho = main.criar_ranking(CreateRankingRequest(titulo_geral="rascunho", tipo="montagem"))
+main.adicionar_item(rascunho["id"])
+outro_rk = main.criar_ranking(CreateRankingRequest(titulo_geral="rascunho ranking"))
+
+main.enfileirar_ranking(alvo["id"])
+
+checa("o projeto enfileirado fica travado", status_do_erro(
+    lambda: main.definir_item(alvo["id"], 1, {"titulo_item": "x"}))[0] == 409)
+for nome, p in (("montagem", rascunho), ("ranking", outro_rk)):
+    checa(f"rascunho de {nome} continua em 'editando'", p["status"] == "editando",
+          f"\n    virou {p['status']!r}")
+st, msg = status_do_erro(lambda: main.editar_ranking(rascunho["id"], {"cor_titulo": "Verde"}))
+checa("rascunho continua salvando a cor", st is None, f"\n    devolveu {st}: {msg}")
+st, msg = status_do_erro(lambda: main.definir_item(rascunho["id"], 1, {"titulo_item": "corte"}))
+checa("rascunho continua gravando o item (Enter)", st is None, f"\n    devolveu {st}: {msg}")
+
 
 print()
 if FALHAS:
