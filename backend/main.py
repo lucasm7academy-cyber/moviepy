@@ -73,6 +73,7 @@ import pastas
 import ranking_processor as ranking_p
 from config import (
     RANKING_QUANTIDADES, RANKING_ORDEM_DEFAULT, RANKING_DURACAO_FIXA_DEFAULT,
+    RANKING_COR_TITULO_DEFAULT, RANKING_TRILHA_MODO_DEFAULT,
     RANKING_TRANSICAO_DEFAULT, RANKING_OUTRO_DEFAULT_TEXTO, RANKING_OUTRO_DEFAULT,
 )
 
@@ -1005,7 +1006,7 @@ class CreateRankingRequest(BaseModel):
     narrar_titulo_geral: bool = False
     legendar_titulo_geral: bool = False
     trilha_fundo:  str | None = None
-    trilha_modo:   str | None = "50_50"
+    trilha_modo:   str | None = RANKING_TRILHA_MODO_DEFAULT
     tipo:          str = "ranking"
 
 
@@ -1052,7 +1053,7 @@ def criar_ranking(req: CreateRankingRequest):
         # Fallback global, usado por item que esteja com transicao_sfx="default".
         "transicao_sfx": random.choice(RANKING_TRANSICAO_SFX_POOL),
         "trilha_fundo": req.trilha_fundo,
-        "trilha_modo": req.trilha_modo or "50_50",
+        "trilha_modo": req.trilha_modo or RANKING_TRILHA_MODO_DEFAULT,
         "hook": None,
         "outro": {"texto": RANKING_OUTRO_DEFAULT_TEXTO, "estilo": RANKING_OUTRO_DEFAULT},
         "legenda": {"ativa": False, "estilo": "AMARELO_CLASSICO"},
@@ -1061,7 +1062,7 @@ def criar_ranking(req: CreateRankingRequest):
         "itens": itens,
         "title_y": 220,
         "font": "Padrão",
-        "cor_titulo": "Branco",
+        "cor_titulo": RANKING_COR_TITULO_DEFAULT,
         "titulo_borda": True,
         "itens_y": 820,
         "esquema_cores": "colorido",

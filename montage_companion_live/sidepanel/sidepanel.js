@@ -13,6 +13,12 @@ let draggedCard = null; // Track currently dragged position card
 let availableMusicList = [];
 
 // ── Constants for UI Preview ──
+// Presets de projeto novo — espelham RANKING_COR_TITULO_DEFAULT e
+// RANKING_TRILHA_MODO_DEFAULT no backend. Sao so o ponto de partida:
+// os dois seguem editaveis no painel depois de criado.
+const COR_TITULO_PRESET = "Amarelo";
+const TRILHA_MODO_PRESET = "ducking";
+
 const CORES_HEX = {
   Branco: '#FFFFFF', Amarelo: '#FFD400', Preto: '#000000',
   Vermelho: '#FF3B30', Verde: '#27E36B', Azul: '#3B82F6', Rosa: '#FF2D95',
@@ -347,7 +353,7 @@ function setupEventListeners() {
         showStatusMessage("Música de fundo atualizada!", "success");
         if (musicVal) {
           globalTrilhaModoContainer.style.display = "block";
-          globalTrilhaModoSelect.value = activeRankingData.trilha_modo || "50_50";
+          globalTrilhaModoSelect.value = activeRankingData.trilha_modo || TRILHA_MODO_PRESET;
         } else {
           globalTrilhaModoContainer.style.display = "none";
         }
@@ -870,7 +876,7 @@ async function loadMusic() {
         globalTrilhaFundoSelect.value = activeRankingData.trilha_fundo || "none";
         if (activeRankingData.trilha_fundo && activeRankingData.trilha_fundo !== "none") {
           globalTrilhaModoContainer.style.display = "block";
-          globalTrilhaModoSelect.value = activeRankingData.trilha_modo || "50_50";
+          globalTrilhaModoSelect.value = activeRankingData.trilha_modo || TRILHA_MODO_PRESET;
         } else {
           globalTrilhaModoContainer.style.display = "none";
         }
@@ -1029,7 +1035,7 @@ async function loadRankingDetails(rid) {
 
     globalTitleInput.value = ranking.titulo_geral || "";
     globalOverlaySelect.value = ranking.overlay || "";
-    globalColorSelect.value = ranking.cor_titulo || "Branco";
+    globalColorSelect.value = ranking.cor_titulo || COR_TITULO_PRESET;
     rankingLayoutModoSelect.value = ranking.layout_modo || "horizontal";
     globalTitleYInput.value = ranking.title_y || 220;
     globalTitleYVal.textContent = (ranking.title_y || 220) + "px";
@@ -1048,12 +1054,12 @@ async function loadRankingDetails(rid) {
           const randomIndex = Math.floor(Math.random() * availableMusicList.length);
           const randomMusic = availableMusicList[randomIndex].file;
           ranking.trilha_fundo = randomMusic;
-          ranking.trilha_modo = "50_50";
+          ranking.trilha_modo = TRILHA_MODO_PRESET;
           // Salva o preset automático no backend
           fetch(`${API_URL}/api/ranking/${rid}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ trilha_fundo: randomMusic, trilha_modo: "50_50" })
+            body: JSON.stringify({ trilha_fundo: randomMusic, trilha_modo: TRILHA_MODO_PRESET })
           }).catch(e => console.warn(e));
         }
       }
@@ -1061,7 +1067,7 @@ async function loadRankingDetails(rid) {
       globalTrilhaFundoSelect.value = ranking.trilha_fundo || "none";
       if (ranking.trilha_fundo && ranking.trilha_fundo !== "none") {
         globalTrilhaModoContainer.style.display = "block";
-        globalTrilhaModoSelect.value = ranking.trilha_modo || "50_50";
+        globalTrilhaModoSelect.value = ranking.trilha_modo || TRILHA_MODO_PRESET;
       } else {
         globalTrilhaModoContainer.style.display = "none";
       }
@@ -1262,7 +1268,7 @@ async function createNewRanking() {
     };
     if (defaultMusic) {
       payload.trilha_fundo = defaultMusic;
-      payload.trilha_modo = "50_50";
+      payload.trilha_modo = TRILHA_MODO_PRESET;
     }
 
     const res = await fetch(`${API_URL}/api/ranking`, {
@@ -1698,7 +1704,7 @@ function updateLivePreviewItems() {
     const fontFamily = fontLabel === "Manuscrita" ? "MoviePyManuscrita" : fontLabel === "Estilo 1" ? "Times New Roman" : fontLabel === "Estilo 2" ? "Arial" : "MoviePyPadrao";
     livePreviewTitle.style.fontFamily = fontFamily;
 
-    const corLabel = activeRankingData.cor_titulo || "Branco";
+    const corLabel = activeRankingData.cor_titulo || COR_TITULO_PRESET;
     const targetColor = CORES_HEX[corLabel] || "#FFFFFF";
 
     if (!title) {

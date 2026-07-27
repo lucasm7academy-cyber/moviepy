@@ -64,6 +64,20 @@ checa("montagem nasce sem nenhum corte", mt["itens"] == [],
 checa("montagem marcada como tipo=montagem", mt.get("tipo") == "montagem",
       f"\n    tipo={mt.get('tipo')!r}")
 
+print("\npresets de projeto novo:")
+for nome, projeto in (("ranking", rk), ("montagem", mt)):
+    checa(f"{nome} nasce com titulo Amarelo", projeto["cor_titulo"] == "Amarelo",
+          f"\n    nasceu {projeto['cor_titulo']!r}")
+    checa(f"{nome} nasce em Musica Dinamica", projeto["trilha_modo"] == "ducking",
+          f"\n    nasceu {projeto['trilha_modo']!r}")
+
+# Preset e so ponto de partida: quem manda outro valor na criacao tem o dele.
+escolhido = main.criar_ranking(CreateRankingRequest(titulo_geral="x", trilha_modo="100_musica"))
+checa("preset nao atropela escolha explicita na criacao",
+      escolhido["trilha_modo"] == "100_musica",
+      f"\n    virou {escolhido['trilha_modo']!r}")
+main.lista_rankings.remove(escolhido)
+
 print("\nlistagem isolada:")
 so_rankings = main.listar_rankings()
 so_montagens = main.listar_rankings(tipo="montagem")

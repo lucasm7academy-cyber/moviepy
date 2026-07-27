@@ -424,6 +424,11 @@ RANKING_TRANSICAO_SFX_POOL = ["camera", "click", "whoosh"]
 
 RANKING_QUANTIDADES       = [3, 4, 5]
 RANKING_ORDEM_DEFAULT      = "decrescente"   # 5 → 1 (topo primeiro)
+# Presets de ranking/montagem recem-criados, a pedido do Lucas. Sao SO o ponto
+# de partida: cada projeto continua editavel no painel depois de criado.
+# Nao mexem no pipeline de video avulso, que segue com COR_TITULO_DEFAULT.
+RANKING_COR_TITULO_DEFAULT  = "Amarelo"
+RANKING_TRILHA_MODO_DEFAULT = "ducking"   # "Música Dinâmica (abaixa na fala)"
 RANKING_DURACAO_FIXA_DEFAULT      = 12.0     # s por item (modo "fixa")
 RANKING_DURACAO_TOPO_PROP        = 18.0     # s do item #1 (modo "proporcional")
 RANKING_DURACAO_BASE_PROP       = 8.0      # s dos demais (modo "proporcional")

@@ -48,7 +48,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const fontFamily = fontLabel === "Manuscrita" ? "MoviePyManuscrita" : fontLabel === "Estilo 1" ? "Times New Roman" : fontLabel === "Estilo 2" ? "Arial" : "MoviePyPadrao";
       livePreviewTitle.style.fontFamily = fontFamily;
 
-      const corLabel = activeRankingData.cor_titulo || "Branco";
+      const corLabel = activeRankingData.cor_titulo || "Amarelo";
       const targetColor = CORES_HEX[corLabel] || "#FFFFFF";
 
       if (!title) {
