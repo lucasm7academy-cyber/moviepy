@@ -1094,6 +1094,7 @@ def editar_ranking(rid: str, req: dict):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     campos = ["titulo_geral", "ordem", "quantidade", "overlay", "narrar_titulo_geral", "legendar_titulo_geral",
               "narrar_titulos_itens", "transicao_tipo", "transicao_sfx", "trilha_fundo", "trilha_modo",
               "hook", "outro", "legenda", "status", "title_y", "font", "cor_titulo", "titulo_borda", "itens_y", "esquema_cores", "layout_modo"]
@@ -1123,6 +1124,7 @@ def remover_ranking(rid: str):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     lista_rankings = [r for r in lista_rankings if r["id"] != rid]
     return {"ok": True}
 
@@ -1142,6 +1144,7 @@ def definir_item(rid: str, posicao: int, req: dict):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     item = next((it for it in rk["itens"] if it["posicao"] == posicao), None)
     if not item:
         raise HTTPException(404, "Posição não encontrada")
@@ -1190,6 +1193,7 @@ def adicionar_item(rid: str):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     itens = rk.setdefault("itens", [])
     item = _novo_item_ranking(len(itens) + 1)
     itens.append(item)
@@ -1203,6 +1207,7 @@ def remover_item(rid: str, posicao: int):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     itens = rk.get("itens", [])
     restantes = [it for it in itens if it.get("posicao") != posicao]
     if len(restantes) == len(itens):
@@ -1221,6 +1226,7 @@ def reordenar_ranking(rid: str, req: dict):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+    _exigir_editavel(rk)
     nova_ordem = req.get("order") or []
     if not nova_ordem:
         return rk
@@ -1305,6 +1311,25 @@ def _buscar_ranking(rid: str) -> dict | None:
         if rk["id"] == rid:
             return rk
     return None
+
+
+# Quando o worker começa, montar_ranking tira uma foto da lista de itens
+# (`itens = list(ranking.get("itens", []))`) e trabalha em cima dela. Editar
+# depois disso não muda o vídeo que está saindo — o usuário mexe achando que
+# mudou, e o resultado sai com o conteúdo antigo. Apagar um item é pior: o
+# worker segue renderizando um corte que já sumiu da tela.
+_STATUS_TRAVADOS = ("na_fila", "processando", "enviando_drive")
+
+
+def _exigir_editavel(rk: dict) -> None:
+    """409 quando o projeto está na fila ou renderizando."""
+    st = rk.get("status")
+    if st not in _STATUS_TRAVADOS:
+        return
+    nome = "A montagem" if rk.get("tipo") == "montagem" else "O ranking"
+    if st == "na_fila":
+        raise HTTPException(409, f"{nome} está na fila. Tire da fila para editar.")
+    raise HTTPException(409, f"{nome} está renderizando. Espere terminar para editar.")
 
 
 # ── WebSocket ─────────────────────────────────────────────────────────────────

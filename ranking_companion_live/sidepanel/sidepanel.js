@@ -1077,7 +1077,12 @@ async function loadRankingDetails(rid) {
     
     // Sync music inputs (Preset automático com música aleatória + 50_50)
     if (globalTrilhaFundoSelect) {
-      if (!ranking.trilha_fundo || ranking.trilha_fundo === "none") {
+      // O preset automático de trilha é uma escrita: se o projeto já está na
+      // fila ou renderizando, o backend responde 409 e o usuário via um aviso
+      // de "não dá para editar" logo depois de mandar processar, sem ter
+      // editado nada. Projeto travado só é lido.
+      const travado = ["na_fila", "processando", "enviando_drive"].includes(ranking.status);
+      if (!travado && (!ranking.trilha_fundo || ranking.trilha_fundo === "none")) {
         if (availableMusicList && availableMusicList.length > 0) {
           const randomIndex = Math.floor(Math.random() * availableMusicList.length);
           const randomMusic = availableMusicList[randomIndex].file;
@@ -1894,7 +1899,35 @@ function updateLivePreviewPlacement() {
 
 // ── Helper UI Status ──
 let statusTimeout;
-function showStatusMessage(text, type = "success") {
+// ── 409 = projeto travado (na fila ou renderizando) ──
+// As rotas de mutação fazem `if (res.ok) {...}` sem else, então um 409 passava
+// batido: você mexia no slider durante o render e simplesmente não acontecia
+// nada, sem aviso nenhum. Interceptamos num lugar só, em vez de espalhar um
+// else por ~15 handlers idênticos. A resposta segue intacta para quem chamou.
+const fetchOriginal = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await fetchOriginal(...args);
+  if (res.status === 409) {
+    try {
+      const { detail } = await res.clone().json();
+      if (detail) showStatusMessage(detail, "error", true);
+    } catch (e) {
+      /* 409 sem corpo JSON: deixa o chamador tratar do jeito dele */
+    }
+  }
+  return res;
+};
+
+// Mensagem prioritária (ex.: "A montagem está renderizando") não pode ser
+// atropelada pelo "Erro ao salvar X" genérico que o chamador dispara logo
+// depois — a específica é a que explica o que de fato aconteceu.
+let statusPrioritarioAte = 0;
+
+function showStatusMessage(text, type = "success", prioritario = false) {
+  const agora = Date.now();
+  if (!prioritario && agora < statusPrioritarioAte) return;
+  if (prioritario) statusPrioritarioAte = agora + 3000;
+
   clearTimeout(statusTimeout);
   const originalMsg = connMsg.textContent;
   const originalClass = connDot.className;
