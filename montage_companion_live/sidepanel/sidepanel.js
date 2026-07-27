@@ -1121,8 +1121,13 @@ function renderRankingItems(ranking) {
         const s = Math.floor(sec % 60);
         return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
       };
+      // Duração do trecho ao lado do intervalo: sem ela dava para ver onde o
+      // corte começa e termina, mas não quanto tempo ele ocupa no vídeo final.
+      // Uma casa decimal só quando existe — 10s lê melhor que 10.0s.
+      const dur = (item.trim_fim_s || 0) - (item.trim_inicio_s || 0);
+      const durTxt = dur > 0 ? `${Math.round(dur * 10) / 10}s` : "—";
       metaHtml = `
-        <span class="position-meta-item">⏱️ ${formatMMSS(item.trim_inicio_s)} - ${formatMMSS(item.trim_fim_s)}</span>
+        <span class="position-meta-item">⏱️ ${formatMMSS(item.trim_inicio_s)} - ${formatMMSS(item.trim_fim_s)} - ${durTxt}</span>
       `;
     } else {
       // O backend pula cortes sem link em vez de derrubar a montagem, então

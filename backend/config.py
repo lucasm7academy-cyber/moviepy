@@ -438,5 +438,12 @@ RANKING_OUTRO_DEFAULT     = "none"
 RANKING_BADGE_PAD_S       = 0.12           # proporção da largura p/ margem do badge
 RANKING_BADGE_TOP_FRAC    = 0.12           # fração da altura p/ posição do badge
 RANKING_TARGET_LUFS       = -13.0          # normalização de loudness (loudnorm)
+# DESLIGADO A PEDIDO, PARA TESTE. Volte para True para religar.
+# É o loudnorm de 2 passes que roda no fim de montar_ranking e nivela o vídeo
+# inteiro em RANKING_TARGET_LUFS. Com ele desligado o volume final é o que sair
+# da mistura — clipes gravados baixo saem baixos, e a relação voz/música passa
+# a depender só do modo de trilha. Também economiza dois passes de ffmpeg sobre
+# o vídeo inteiro no fim do render.
+RANKING_NORMALIZAR_AUDIO_FINAL = False
 RANKING_FPS               = 30
 

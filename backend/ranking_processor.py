@@ -25,6 +25,7 @@ from config import (
     RANKING_BADGE_FONT_SIZE, RANKING_BADGE_COR,
     RANKING_BADGE_TOP_FRAC, RANKING_TARGET_LUFS, RANKING_FPS,
     RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO, RANKING_TITLE_FONT_SIZE,
+    RANKING_NORMALIZAR_AUDIO_FINAL,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
 )
@@ -1211,13 +1212,17 @@ def montar_ranking(ranking: dict, emit) -> str | None:
         print(f"[ranking] CTA final erro: {e}")
 
     # Normalização final de loudness
-    try:
-        print(f"[RANKING] 🔊 Normalizando volume do vídeo final...")
-        norm = normalizar_audio(final)
-        if norm and os.path.exists(norm):
-            os.replace(norm, final)
-    except Exception as e:
-        print(f"[ranking] normalização final falhou: {e}")
+    if not RANKING_NORMALIZAR_AUDIO_FINAL:
+        print("[RANKING] 🔇 Normalização final DESLIGADA "
+              "(RANKING_NORMALIZAR_AUDIO_FINAL=False em config.py)")
+    else:
+        try:
+            print(f"[RANKING] 🔊 Normalizando volume do vídeo final...")
+            norm = normalizar_audio(final)
+            if norm and os.path.exists(norm):
+                os.replace(norm, final)
+        except Exception as e:
+            print(f"[ranking] normalização final falhou: {e}")
 
     # Mover arquivo final para clips/ usando o título do ranking
     titulo_geral = ranking.get("titulo_geral") or "ranking"
