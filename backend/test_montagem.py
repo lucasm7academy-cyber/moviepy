@@ -181,6 +181,8 @@ def linhas_do_titulo(texto):
 
 for texto, esperado in [("MELHORES MOMENTOS", 1),
                         ("EU NÃO ACREDITO QUE\nELE FEZ ISSO...", 2),
+                        # Nao cabia com 85px/0.94; passou a caber com 78px/0.96.
+                        ("OS MELHORES MOMENTOS", 1),
                         ("MELHORES MOMENTOS DO ANO", 2)]:
     obtido = linhas_do_titulo(texto)
     checa(f"{texto.splitlines()[0][:28]!r} -> {esperado} linha(s)", obtido == esperado,

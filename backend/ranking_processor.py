@@ -24,7 +24,7 @@ from config import (
     RANKING_DURACAO_BASE_PROP, RANKING_TRANSICAO_DUR_S,
     RANKING_BADGE_FONT_SIZE, RANKING_BADGE_COR,
     RANKING_BADGE_TOP_FRAC, RANKING_TARGET_LUFS, RANKING_FPS,
-    RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO,
+    RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO, RANKING_TITLE_FONT_SIZE,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
 )
@@ -284,7 +284,7 @@ def _render_title_png(ranking: dict, item: dict) -> str | None:
             title_y=0,
             cor_label=ranking.get("cor_titulo", COR_TITULO_DEFAULT),
             borda=ranking.get("titulo_borda", True),
-            font_size=85,
+            font_size=RANKING_TITLE_FONT_SIZE,
             width_ratio=RANKING_TITLE_WIDTH_RATIO,
         )
         if not clip:

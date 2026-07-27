@@ -46,6 +46,15 @@ DUCK_BAIXA_MIN_DB = 6.0
 # Tolerancia de 2 dB para ruido de medicao do AAC.
 TOLERANCIA_VS_FIXO_DB = 2.0
 
+# Terceira queixa ("muito pouca musica"): faltava medir o clipe com som de
+# fundo CONTINUO e sem fala — gameplay, live, musica propria do clipe. Com o
+# threshold no piso, qualquer som dispara o duck, entao a trilha ficava
+# abaixada o tempo todo e o modo dinamico soava so como "musica baixa".
+# O duck aqui tem que ser bem menor que o da fala, senao nao ha o que
+# distinguir: se fundo e fala derrubam igual, o ducking perdeu a funcao.
+NIVEL_FUNDO_CONTINUO = 0.03          # ~-30 dB, sem fala nenhuma
+DUCK_FUNDO_MAX_DB = 4.0
+
 FALHAS = []
 
 
@@ -86,19 +95,27 @@ run([FFMPEG, "-y", "-loglevel", "error",
      "-c:a", "libmp3lame", "-b:a", "192k", musica])
 
 
-def renderiza(modo, nivel_voz):
-    """Aplica `modo` no clipe e devolve (musica com voz, musica na pausa) em dB."""
-    clipe = os.path.join(tmp, f"clipe_{nivel_voz}.mp4")
+def renderiza(modo, nivel_voz, continuo=False):
+    """
+    Aplica `modo` no clipe e devolve (musica com voz, musica na pausa) em dB.
+
+    continuo=True gera som o tempo todo, sem pausa nenhuma — o cenario do clipe
+    de gameplay/live. Nesse caso a "pausa" de 2-4s tambem tem som, entao a
+    diferenca entre as duas janelas nao serve; compare com o clipe mudo.
+    """
+    tag_clipe = f"{nivel_voz}_{int(continuo)}"
+    clipe = os.path.join(tmp, f"clipe_{tag_clipe}.mp4")
     if not os.path.exists(clipe):
+        vol = str(nivel_voz) if continuo else \
+            f"'if(between(t,2,4),0,{nivel_voz})':eval=frame"
         run([FFMPEG, "-y", "-loglevel", "error",
              "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=30:d=6",
              "-f", "lavfi", "-i",
-             f"sine=frequency=1000:sample_rate=44100:duration=6,"
-             f"volume='if(between(t,2,4),0,{nivel_voz})':eval=frame",
+             f"sine=frequency=1000:sample_rate=44100:duration=6,volume={vol}",
              "-c:v", "libx264", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "44100", "-shortest", clipe])
 
-    saida = os.path.join(tmp, f"saida_{modo}_{nivel_voz}.mp4")
+    saida = os.path.join(tmp, f"saida_{modo}_{tag_clipe}.mp4")
     run([FFMPEG, "-y", "-loglevel", "error",
          "-i", clipe, "-stream_loop", "-1", "-i", musica,
          "-filter_complex", _filtro_trilha(modo),
@@ -113,14 +130,21 @@ mus_normal_voz, mus_normal_pausa = renderiza("ducking", NIVEL_FALA_NORMAL)
 mus_baixa_voz, mus_baixa_pausa = renderiza("ducking", NIVEL_FALA_BAIXA)
 mus_fixo_voz, _ = renderiza("50_50", NIVEL_FALA_NORMAL)
 
+# Fundo continuo x clipe mudo: quanto o duck derruba a trilha sem fala nenhuma.
+mus_fundo, _ = renderiza("ducking", NIVEL_FUNDO_CONTINUO, continuo=True)
+mus_mudo, _ = renderiza("ducking", 0.0, continuo=True)
+
 d_normal = mus_normal_pausa - mus_normal_voz
 d_baixa = mus_baixa_pausa - mus_baixa_voz
+d_fundo = mus_mudo - mus_fundo
 
 print("=" * 68)
 print(f"  duck com fala normal (~-16 dB):        {d_normal:7.2f} dB")
 print(f"  duck com fala baixa   (~-20 dB):       {d_baixa:7.2f} dB")
+print(f"  duck com fundo continuo (~-30 dB):     {d_fundo:7.2f} dB")
 print(f"  musica durante a fala, modo ducking:   {mus_normal_voz:7.2f} dB")
 print(f"  musica durante a fala, modo 50_50:     {mus_fixo_voz:7.2f} dB")
+print(f"  musica nas pausas:                     {mus_normal_pausa:7.2f} dB")
 print("=" * 68)
 
 print("fala normal:")
@@ -132,6 +156,14 @@ checa(f"nao some por completo (<= {DUCK_NORMAL_MAX_DB} dB)", d_normal <= DUCK_NO
 print("fala baixa (regressao: sensibilidade):")
 checa(f"ainda abaixa de forma audivel (>= {DUCK_BAIXA_MIN_DB} dB)", d_baixa >= DUCK_BAIXA_MIN_DB,
       f"(mediu {d_baixa:.2f} dB — bug antigo: em item com fala baixa a musica nao abaixava)")
+
+print("fundo continuo (regressao: 'muito pouca musica'):")
+checa(f"quase nao abaixa sem fala (<= {DUCK_FUNDO_MAX_DB} dB)", d_fundo <= DUCK_FUNDO_MAX_DB,
+      f"(mediu {d_fundo:.2f} dB — em clipe de gameplay/live a trilha fica "
+      f"abaixada o tempo todo; baixe TRILHA_DUCK_RATIO)")
+checa("fundo abaixa bem menos que a fala", d_fundo < d_normal - 3.0,
+      f"(fundo {d_fundo:.2f} dB vs fala {d_normal:.2f} dB — se derrubam parecido, "
+      f"o ducking nao esta distinguindo fala de barulho)")
 
 print("regressao: nao pode sumir mais que o modo fixo:")
 checa("musica durante a fala >= a do modo 50_50",

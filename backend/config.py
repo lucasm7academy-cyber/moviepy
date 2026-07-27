@@ -24,7 +24,11 @@ TITLE_WIDTH_RATIO = 0.85
 # de vídeo). Com 0.85 sobravam 898px úteis e frases comuns não cabiam —
 # "MELHORES MOMENTOS" mede 946px e quebrava em duas linhas sozinha. 0.94 dá
 # 995px úteis e mantém margem visível nas bordas.
-RANKING_TITLE_WIDTH_RATIO = 0.94
+RANKING_TITLE_WIDTH_RATIO = 0.96
+# Tamanho do título geral no ranking/montagem. Baixou de 85 para caber mais
+# texto por linha: 1016px úteis / 78px = 13.0 "em" contra os 11.7 de antes,
+# +14% de caracteres. "OS MELHORES MOMENTOS" passou a caber em uma linha.
+RANKING_TITLE_FONT_SIZE = 78
 TITLE_Y_OFFSET   = 330
 
 # Altura do título (slider no front). Maior = mais baixo na imagem.
@@ -212,7 +216,7 @@ NARRATION_FADE_S           = 0.3
 # ── Trilha de fundo (música) ─────────────────────────────────────────────────
 # Nível base da música no modo "ducking", em amplitude linear, ANTES do
 # compressor. O sidechaincompress derruba esse valor enquanto há voz no clipe.
-TRILHA_VOL_DUCK            = 0.5
+TRILHA_VOL_DUCK            = 0.65
 # Parâmetros do sidechaincompress, calibrados por medição — rode
 # backend/test_trilha_ducking_audio.py depois de mexer neles.
 #
@@ -248,8 +252,25 @@ TRILHA_VOL_DUCK            = 0.5
 # Contrapartida: com o threshold no piso, qualquer som do clipe dispara o duck.
 # Em clipe que já tem música própria alta e contínua, a trilha adicionada fica
 # abaixada o tempo todo.
+#
+# 3a rodada — "muito pouca musica e muita fala". Varredura medindo tambem um
+# cenario que faltava: clipe com som de fundo CONTINUO (gameplay/live), sem
+# fala. Era ele que mantinha a trilha abaixada o tempo todo.
+#
+# O threshold nao e um lever utilizavel: ja esta no piso do ffmpeg e qualquer
+# aumento apaga o duck (0.003 leva a fala normal de 10.8 -> 6.1 dB, e 0.006
+# para 3.1 dB). Quem controla profundidade e o ratio; quem controla o nivel
+# geral da musica e TRILHA_VOL_DUCK, sem mexer na profundidade.
+#
+#   vol/ratio  | duck fala | duck baixa | duck fundo | musica na fala
+#   0.50 / 2.0 |   10.8 dB |    9.1 dB  |   3.9 dB   |   -41.3 dB   <- 2a rodada
+#   0.65 / 1.7 |    9.0 dB |    7.5 dB  |   3.2 dB   |   -37.2 dB   <- atual
+#   0.65 / 1.5 |    7.2 dB |    6.1 dB  |   2.6 dB   |   -35.4 dB
+#
+# 1.5 foi descartado: 6.1 dB na fala baixa raspa o piso de regressao de 6.0 e
+# e por ali que a queixa "a musica nao abaixa" voltou da primeira vez.
 TRILHA_DUCK_THRESHOLD      = 0.001
-TRILHA_DUCK_RATIO          = 2
+TRILHA_DUCK_RATIO          = 1.7
 # attack curto pega o início da fala antes da música vazar por cima da primeira
 # sílaba; release longo evita o bombeamento que denuncia compressão malfeita.
 TRILHA_DUCK_ATTACK_MS      = 20

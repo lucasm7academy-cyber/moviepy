@@ -17,6 +17,26 @@
   50% { box-shadow: 0 0 20px rgba(139, 92, 246, 0.5); } 
 }
 
+/* ── Fontes reais do vídeo ──
+   O preview desenhava o título com a sans-serif do sistema (Segoe UI no
+   Windows), enquanto o vídeo usa DejaVuSans-Bold — 3 a 5% mais estreita — e
+   "Manuscrita" pedia a família "Caveat", que nem existe no Windows e caía num
+   fallback qualquer. Embutindo os TTFs, preview e vídeo usam a mesma letra.
+   O intervalo 400-900 evita que o navegador sintetize negrito por cima de um
+   arquivo que já é bold, o que engrossaria e alargaria o texto. */
+@font-face {
+  font-family: "MoviePyPadrao";
+  src: url("../fonts/DejaVuSans-Bold.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: "MoviePyManuscrita";
+  src: url("../fonts/Caveat-Bold.ttf") format("truetype");
+  font-weight: 400 900;
+  font-style: normal;
+}
+
 /* ── Variables ── */
 :root {
   --bg:             #07070f;
@@ -841,13 +861,13 @@ input.input-readonly {
    vídeo saía com três. */
 .live-preview-title {
   position: absolute;
-  left: 3%;
-  width: 94%;
+  left: 2%;
+  width: 96%;
   text-align: center;
   z-index: 4;
   font-weight: 800;
   line-height: 1.25;
-  font-size: 7.87cqw;
+  font-size: 7.22cqw;
   pointer-events: none;
   text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0px 1px 0 #000, 1px 0px 0 #000, 0px -1px 0 #000, -1px 0px 0 #000, 0px 2px 2px rgba(0,0,0,0.8);
 }

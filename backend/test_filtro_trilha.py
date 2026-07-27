@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from video_processor import _filtro_trilha
+from config import TRILHA_VOL_DUCK
 
 FALHAS = []
 
@@ -55,7 +56,11 @@ checa("duplica o audio do clipe com asplit", "asplit=2" in g, f"\n    veio: {g}"
 checa("filtra o gatilho na banda vocal grave", "highpass=f=200" in g)
 checa("filtra o gatilho na banda vocal aguda", "lowpass=f=4000" in g)
 checa("usa sidechaincompress", "sidechaincompress=" in g)
-checa("musica entra no nivel base de ducking", "volume=0.5[mus]" in g)
+# Le a constante em vez de fixar o numero: o nivel base e calibrado por ouvido
+# em test_trilha_ducking_audio.py e ja mudou tres vezes. O que este teste tem
+# que garantir e que o filtro USA a constante, nao qual valor ela tem hoje.
+checa("musica entra no nivel base de ducking", f"volume={TRILHA_VOL_DUCK}[mus]" in g,
+      f"\n    veio: {g}")
 checa("saida continua sendo [final_a]", g.endswith("[final_a]"))
 checa("voz entra na mistura sem atenuacao", "[voz][mus_duck]amix" in g)
 checa("nao vaza rotulo intermediario", g.count("[final_a]") == 1)

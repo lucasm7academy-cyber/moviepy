@@ -45,7 +45,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       livePreviewTitle.style.top = `${(titleY / 19.2)}%`;
       
       const fontLabel = activeRankingData.font || "Padrão";
-      const fontFamily = fontLabel === "Manuscrita" ? "Caveat" : fontLabel === "Estilo 1" ? "Times New Roman" : fontLabel === "Estilo 2" ? "Arial" : "sans-serif";
+      const fontFamily = fontLabel === "Manuscrita" ? "MoviePyManuscrita" : fontLabel === "Estilo 1" ? "Times New Roman" : fontLabel === "Estilo 2" ? "Arial" : "MoviePyPadrao";
       livePreviewTitle.style.fontFamily = fontFamily;
 
       const corLabel = activeRankingData.cor_titulo || "Branco";
