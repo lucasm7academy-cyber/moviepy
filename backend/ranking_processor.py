@@ -24,6 +24,7 @@ from config import (
     RANKING_DURACAO_BASE_PROP, RANKING_TRANSICAO_DUR_S,
     RANKING_BADGE_FONT_SIZE, RANKING_BADGE_COR,
     RANKING_BADGE_TOP_FRAC, RANKING_TARGET_LUFS, RANKING_FPS,
+    RANKING_TITLE_WIDTH_RATIO,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
 )
@@ -255,47 +256,16 @@ def _render_side_list_png(ranking: dict, current_posicao: int) -> str | None:
         return None
 
 
-def _render_rotulo_png(ranking: dict, item: dict) -> str | None:
-    """
-    Versão montagem da lista lateral: um PNG (1080x1920 transparente) com apenas
-    o título do corte atual — sem numeração, sem os outros itens, sem revelação
-    progressiva. Ocupa a mesma origem (x=65, y=itens_y) para que o slider de
-    altura continue valendo.
-
-    Título vazio devolve None: a montagem simplesmente não desenha nada.
-    """
-    titulo = (item.get("titulo_item") or "").strip()
-    if not titulo:
-        return None
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-        from config import FONT_DEFAULT, font_path
-
-        fd, path = tempfile.mkstemp(suffix=".png", prefix="mt_rotulo_", dir=_rank_tmp_dir())
-        os.close(fd)
-
-        font_file = font_path(ranking.get("font", FONT_DEFAULT))
-        try:
-            font = ImageFont.truetype(font_file, 56)
-        except Exception:
-            font = ImageFont.load_default()
-
-        img = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        draw.text((65, int(ranking.get("itens_y") or 820)), titulo, font=font,
-                  fill="#FFFFFF", stroke_width=5, stroke_fill="black")
-
-        img.save(path, "PNG")
-        return path if os.path.exists(path) else None
-    except Exception as e:
-        print(f"[montagem] rotulo falhou: {e}")
-        return None
-
-
 def _render_lista_png(ranking: dict, item: dict, posicao: int) -> str | None:
-    """Escolhe o desenho da faixa de texto conforme o tipo do projeto."""
+    """
+    Faixa de texto sobre o vídeo, conforme o tipo do projeto.
+
+    Montagem não desenha texto nenhum por corte: `titulo_item` serve só para
+    você se organizar na lista da extensão e para a narração, nunca vai à tela.
+    Quem rotula a montagem é o título geral, no topo.
+    """
     if ranking.get("tipo") == "montagem":
-        return _render_rotulo_png(ranking, item)
+        return None
     return _render_side_list_png(ranking, posicao)
 
 
@@ -315,6 +285,7 @@ def _render_title_png(ranking: dict, item: dict) -> str | None:
             cor_label=ranking.get("cor_titulo", COR_TITULO_DEFAULT),
             borda=ranking.get("titulo_borda", True),
             font_size=85,
+            width_ratio=RANKING_TITLE_WIDTH_RATIO,
         )
         if not clip:
             return None

@@ -14,6 +14,11 @@ VIDEO_SCALE_RATIO_HORIZONTAL = 1.65
 
 TITLE_FONT_SIZE  = 56   # px sobre 1080 largura ≈ 5.2% (espelhado no preview)
 TITLE_WIDTH_RATIO = 0.85
+# Ranking/montagem desenham o título geral em 85px (contra os 56px do pipeline
+# de vídeo). Com 0.85 sobravam 898px úteis e frases comuns não cabiam —
+# "MELHORES MOMENTOS" mede 946px e quebrava em duas linhas sozinha. 0.94 dá
+# 995px úteis e mantém margem visível nas bordas.
+RANKING_TITLE_WIDTH_RATIO = 0.94
 TITLE_Y_OFFSET   = 330
 
 # Altura do título (slider no front). Maior = mais baixo na imagem.

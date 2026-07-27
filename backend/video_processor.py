@@ -988,7 +988,14 @@ def gerar_titulo_clip(texto: str, duracao: float,
                       title_y: int = TITLE_Y_DEFAULT,
                       cor_label: str = COR_TITULO_DEFAULT,
                       borda: bool = True,
-                      font_size: int = TITLE_FONT_SIZE):
+                      font_size: int = TITLE_FONT_SIZE,
+                      width_ratio: float = TITLE_WIDTH_RATIO):
+    """
+    `width_ratio` é a fração da largura do quadro em que o texto pode correr
+    antes de quebrar. O padrão (0.85) foi calibrado para o título de 56px do
+    pipeline de vídeo; ranking/montagem desenham em 85px e precisam de mais
+    espaço para caber no mesmo número de linhas.
+    """
     if not texto.strip():
         return None
     cor    = cor_titulo_hex(cor_label)
@@ -1009,7 +1016,7 @@ def gerar_titulo_clip(texto: str, duracao: float,
                 color="#FFFFFF",
                 stroke_color=(stroke if borda else None),
                 stroke_width=sw,
-                size=(int(WIDTH * TITLE_WIDTH_RATIO), None),
+                size=(int(WIDTH * width_ratio), None),
                 margin=(10, 4, 10, 36),
                 method="caption",
                 text_align="center",
@@ -1026,7 +1033,7 @@ def gerar_titulo_clip(texto: str, duracao: float,
             color="#FFFFFF",
             stroke_color=(stroke if borda else None),
             stroke_width=sw,
-            size=(int(WIDTH * TITLE_WIDTH_RATIO), None),
+            size=(int(WIDTH * width_ratio), None),
             margin=(10, 4, 10, 10),
             method="caption",
             text_align="center",
@@ -1039,7 +1046,7 @@ def gerar_titulo_clip(texto: str, duracao: float,
             color=cor,
             stroke_color=(stroke if borda else None),
             stroke_width=sw,
-            size=(int(WIDTH * TITLE_WIDTH_RATIO), None),
+            size=(int(WIDTH * width_ratio), None),
             margin=(10, 4, 10, 26),
             method="caption",
             text_align="center",
@@ -1057,7 +1064,7 @@ def gerar_titulo_clip(texto: str, duracao: float,
         return (
             CompositeVideoClip(
                 [clip_line1, clip_line2],
-                size=(int(WIDTH * TITLE_WIDTH_RATIO), total_h),
+                size=(int(WIDTH * width_ratio), total_h),
                 bg_color=None
             )
             .with_duration(duracao)

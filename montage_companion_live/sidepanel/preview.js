@@ -118,22 +118,8 @@ function updateItemsList(activePos, activeTitle) {
   if (!livePreviewItemsList || !activeRankingData) return;
   livePreviewItemsList.innerHTML = "";
 
-  const itensY = activeRankingData.itens_y || 820;
-  livePreviewItemsList.style.top = `${(itensY / 19.2)}%`;
-
-  // Montagem desenha só o rótulo do corte atual — mesma regra do
-  // _render_rotulo_png no backend e do updateLivePreviewItems no painel.
-  const atual = (activeRankingData.itens || []).find(it => it.posicao === activePos);
-  if (!atual) return;
-
-  const rotulo = ((activeTitle || "").trim() || atual.titulo_item || "").trim();
-  if (!rotulo) return;   // título vazio = nada desenhado
-
-  const itemDiv = document.createElement("div");
-  itemDiv.className = "live-preview-item";
-  itemDiv.innerHTML =
-    `<span class="live-preview-item-text" style="color: #FFFFFF !important;">${rotulo}</span>`;
-  livePreviewItemsList.appendChild(itemDiv);
+  // A montagem não desenha texto por corte: quem rotula é o título geral.
+  // Mantido só o innerHTML = "" acima, para limpar sobras de um render anterior.
 }
 
 function updateLivePreviewPlacement() {

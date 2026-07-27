@@ -803,6 +803,9 @@ input.input-readonly {
 }
 .live-preview-container {
   position: relative;
+  /* Base para as unidades cqw do título: 1cqw = 1% desta largura, então o
+     preview acompanha os dois tamanhos de painel sem media query. */
+  container-type: inline-size;
   width: 225px;
   height: 400px;
   border-radius: var(--radius);
@@ -852,15 +855,19 @@ input.input-readonly {
   z-index: 4;
   pointer-events: none;
 }
+/* Espelha exatamente o título do vídeo: 85px sobre 1080 = 7.87% da largura do
+   quadro, quebrando em RANKING_TITLE_WIDTH_RATIO (94%). Antes era 13px sobre
+   225px (5.78%) com quebra em 85%, então o preview cabia em duas linhas e o
+   vídeo saía com três. */
 .live-preview-title {
   position: absolute;
-  left: 7.5%;
-  width: 85%;
+  left: 3%;
+  width: 94%;
   text-align: center;
   z-index: 4;
   font-weight: 800;
   line-height: 1.25;
-  font-size: 13px;
+  font-size: 7.87cqw;
   pointer-events: none;
   text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0px 1px 0 #000, 1px 0px 0 #000, 0px -1px 0 #000, -1px 0px 0 #000, 0px 2px 2px rgba(0,0,0,0.8);
 }
@@ -953,9 +960,6 @@ input.input-readonly {
     width: 304px !important;
     height: 540px !important;
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8), 0 0 20px rgba(139, 92, 246, 0.25);
-  }
-  .live-preview-title {
-    font-size: 18px !important;
   }
   .live-preview-item {
     font-size: 13px !important;

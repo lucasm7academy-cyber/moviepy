@@ -151,13 +151,9 @@
                 <input type="range" id="globalTitleYInput" min="50" max="700" value="220" step="5" class="slider" />
               </div>
 
-              <div class="field">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <label for="globalItensYInput" class="field-label">Altura do Rótulo</label>
-                  <span id="globalItensYVal" style="font-family: monospace; font-weight: 700; color: var(--cyan); font-size: 12px;">660px</span>
-                </div>
-                <input type="range" id="globalItensYInput" min="200" max="1500" value="660" step="5" class="slider" />
-              </div>
+              <!-- "Altura do Rótulo" saiu junto com o texto por corte: a
+                   montagem não desenha nada por corte, então o slider de
+                   itens_y não teria efeito nenhum no vídeo. -->
 
               <!-- Trilha Sonora Viral -->
               <div class="field" style="margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px;">

@@ -150,28 +150,43 @@ como_ranking = dict(base, tipo="ranking")
 como_montagem = dict(base, tipo="montagem")
 item_3 = base["itens"][2]
 
-png_ranking = rp._render_side_list_png(como_ranking, 3)
-png_montagem = rp._render_rotulo_png(como_montagem, item_3)
+checa("montagem nao desenha texto por corte",
+      rp._render_lista_png(como_montagem, item_3, 3) is None,
+      f"\n    devolveu {rp._render_lista_png(como_montagem, item_3, 3)!r}")
+checa("titulo_item preenchido tambem nao vai a tela na montagem",
+      rp._render_lista_png(dict(como_montagem), {"posicao": 1, "titulo_item": "Perfeito"}, 1) is None)
 
-checa("montagem gera PNG quando o corte tem titulo",
-      png_montagem is not None and os.path.exists(png_montagem),
-      f"\n    devolveu {png_montagem!r}")
-checa("ranking desenha uma linha por item (3 itens = 3 bandas)",
+png_ranking = rp._render_lista_png(como_ranking, item_3, 3)
+checa("ranking mantem a lista numerada (3 itens = 3 bandas)",
       png_ranking is not None and bandas_de_tinta(png_ranking) == 3,
       f"\n    bandas={bandas_de_tinta(png_ranking) if png_ranking else 'sem png'}")
-checa("montagem desenha uma unica linha (so o corte atual)",
-      png_montagem is not None and bandas_de_tinta(png_montagem) == 1,
-      f"\n    bandas={bandas_de_tinta(png_montagem) if png_montagem else 'sem png'}")
 
-vazio = rp._render_rotulo_png(como_montagem, {"posicao": 1, "titulo_item": "  "})
-checa("corte sem titulo nao desenha nada", vazio is None,
-      f"\n    devolveu {vazio!r}")
 
-print("\ndespacho por tipo:")
-checa("montagem usa o rotulo",
-      bandas_de_tinta(rp._render_lista_png(como_montagem, item_3, 3)) == 1)
-checa("ranking usa a lista numerada",
-      bandas_de_tinta(rp._render_lista_png(como_ranking, item_3, 3)) == 3)
+# ── Titulo geral: quebra de linha ─────────────────────────────────────────────
+#
+# O titulo do ranking/montagem e desenhado em 85px, mas gerar_titulo_clip
+# quebrava em TITLE_WIDTH_RATIO (0.85 = 918px), calibrado para os 56px do
+# pipeline de video. Sobravam 898px uteis e frases comuns nao cabiam:
+# "MELHORES MOMENTOS" mede 946px e virava duas linhas sozinha.
+
+print("\nquebra de linha do titulo geral:")
+
+
+def linhas_do_titulo(texto):
+    rk = {"tipo": "montagem", "font": "Padrão", "titulo_geral": texto,
+          "cor_titulo": "Branco", "titulo_borda": True}
+    png = rp._render_title_png(rk, {})
+    return bandas_de_tinta(png) if png else 0
+
+
+for texto, esperado in [("MELHORES MOMENTOS", 1),
+                        ("EU NÃO ACREDITO QUE\nELE FEZ ISSO...", 2),
+                        ("MELHORES MOMENTOS DO ANO", 2)]:
+    obtido = linhas_do_titulo(texto)
+    checa(f"{texto.splitlines()[0][:28]!r} -> {esperado} linha(s)", obtido == esperado,
+          f"\n    saiu com {obtido}")
+
+checa("titulo vazio nao desenha nada", linhas_do_titulo("   ") == 0)
 
 
 # ── 3. Ordem dos cortes ───────────────────────────────────────────────────────
