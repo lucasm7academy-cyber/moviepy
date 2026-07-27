@@ -621,6 +621,14 @@ input.input-readonly {
   gap: 2px;
 }
 
+/* Corte sem link: o backend pula ele na hora de emendar, então o card fica
+   apagado e tracejado para não parecer que vai virar vídeo. É o estado normal
+   do último corte enquanto você ainda não escolheu o trecho dele. */
+.position-card.cut-empty {
+  opacity: 0.5;
+  border-style: dashed;
+}
+
 /* Lixeira de cada corte: discreta até passar o mouse pelo card, para não
    competir visualmente com o título nem convidar ao clique acidental. */
 .btn-del-cut {

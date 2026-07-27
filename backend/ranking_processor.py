@@ -977,6 +977,22 @@ def montar_ranking(ranking: dict, emit) -> str | None:
         reverse=(ordem == "decrescente" and not e_montagem),
     )
 
+    # Na montagem o corte vazio do fim é normal, não erro: ao nomear o último
+    # corte real o Enter já cria o próximo, que fica esperando link. Sem pular
+    # esses, montar_item devolveria None e derrubaria a montagem inteira com
+    # "falha ao montar item (link inválido?)".
+    # No ranking a posição vazia continua sendo erro do usuário (as N posições
+    # existem justamente para serem preenchidas), então lá segue falhando alto.
+    if e_montagem:
+        vazios = [it for it in itens_ordenados if not (it.get("link") or "").strip()]
+        if vazios:
+            itens_ordenados = [it for it in itens_ordenados if (it.get("link") or "").strip()]
+            print(f"[MONTAGEM] Pulando {len(vazios)} corte(s) sem link: "
+                  f"{[it.get('posicao') for it in vazios]}")
+        if not itens_ordenados:
+            print("[MONTAGEM] ❌ Nenhum corte com link — nada para emendar.")
+            return None
+
     rotulo_tipo = "MONTAGEM" if e_montagem else "RANKING"
     print("\n" + "="*80)
     print(f"[PROCESSADOR] 🚀 INICIANDO {rotulo_tipo}: '{ranking.get('titulo_geral')}'")

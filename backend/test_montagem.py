@@ -143,9 +143,9 @@ checa("montagem sem limite de 3/4/5 (RANKING_QUANTIDADES)",
 print("\ndesenho da faixa:")
 base = {"font": "Padrão", "itens_y": 820, "esquema_cores": "colorido",
         "ordem": "decrescente",
-        "itens": [{"posicao": 1, "titulo_item": "primeiro"},
-                  {"posicao": 2, "titulo_item": "segundo"},
-                  {"posicao": 3, "titulo_item": "terceiro"}]}
+        "itens": [{"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
+                  {"posicao": 2, "titulo_item": "segundo", "link": "http://y/2"},
+                  {"posicao": 3, "titulo_item": "terceiro", "link": "http://y/3"}]}
 como_ranking = dict(base, tipo="ranking")
 como_montagem = dict(base, tipo="montagem")
 item_3 = base["itens"][2]
@@ -180,11 +180,18 @@ print("\nordem no video:")
 
 
 def ordem_processada(ranking):
-    """Roda montar_ranking com o pesado mockado e devolve a ordem das posicoes."""
+    """
+    Roda montar_ranking com o pesado mockado e devolve as posicoes que chegaram
+    na emenda. Lista vazia = o pipeline abortou antes de concatenar.
+    """
     capturado = []
     montar_item_original = rp.montar_item
     concatenar_original = rp.concatenar_ranking
-    rp.montar_item = lambda rk_, item, pos, idx, emit: f"/fake/{pos}.mp4"
+
+    # Espelha o guard real de montar_item: sem link, devolve None.
+    rp.montar_item = lambda rk_, item, pos, idx, emit: (
+        f"/fake/{pos}.mp4" if (item.get("link") or "").strip() else None
+    )
 
     def concatenar_espiao(paths, itens_ordenados, *a, **k):
         capturado.extend(it["posicao"] for it in itens_ordenados)
@@ -205,6 +212,50 @@ checa("ranking decrescente continua saindo 3, 2, 1", ordem_rk == [3, 2, 1],
       f"\n    saiu {ordem_rk}")
 checa("montagem ignora 'decrescente' e sai 1, 2, 3", ordem_mt == [1, 2, 3],
       f"\n    saiu {ordem_mt}")
+
+
+# ── 4. Corte vazio no fim ─────────────────────────────────────────────────────
+#
+# O fluxo do Enter SEMPRE deixa um corte vazio sobrando no fim: ao nomear o
+# ultimo corte real, a extensao ja cria o proximo, que fica esperando link.
+# Como montar_item devolve None para item sem link e montar_ranking trata
+# qualquer item que falhou como fatal, toda montagem morria com
+# "falha ao montar item (link inválido?)" na posicao do corte vazio.
+
+print("\ncorte vazio sobrando (fluxo normal do Enter):")
+
+com_vazio = dict(base, tipo="montagem", itens=[
+    {"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
+    {"posicao": 2, "titulo_item": "segundo", "link": "http://y/2"},
+    {"posicao": 3, "titulo_item": "", "link": ""},     # criado pelo ultimo Enter
+])
+ordem_vazio = ordem_processada(com_vazio)
+checa("montagem renderiza os cortes reais e ignora o vazio do fim",
+      ordem_vazio == [1, 2],
+      f"\n    chegou na emenda: {ordem_vazio} (vazio = abortou tudo)")
+
+vazio_no_meio = dict(base, tipo="montagem", itens=[
+    {"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
+    {"posicao": 2, "titulo_item": "nunca preenchi", "link": ""},
+    {"posicao": 3, "titulo_item": "terceiro", "link": "http://y/3"},
+])
+checa("corte vazio no meio tambem e so pulado",
+      ordem_processada(vazio_no_meio) == [1, 3],
+      f"\n    chegou na emenda: {ordem_processada(vazio_no_meio)}")
+
+so_vazios = dict(base, tipo="montagem", itens=[{"posicao": 1, "titulo_item": "", "link": ""}])
+checa("montagem sem nenhum corte com link desiste (nao ha o que emendar)",
+      rp.montar_ranking(so_vazios, lambda ev: None) is None)
+
+# Ranking mantem o comportamento antigo: posicao vazia e erro do usuario,
+# entao falha alto em vez de encolher o video sem avisar.
+rk_com_vazio = dict(base, tipo="ranking", itens=[
+    {"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
+    {"posicao": 2, "titulo_item": "", "link": ""},
+])
+checa("ranking com posicao vazia continua falhando alto",
+      ordem_processada(rk_com_vazio) == [],
+      f"\n    chegou na emenda: {ordem_processada(rk_com_vazio)}")
 
 
 print()

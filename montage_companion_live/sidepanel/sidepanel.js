@@ -1155,11 +1155,14 @@ function renderRankingItems(ranking) {
         <span class="position-meta-item">⏱️ ${formatMMSS(item.trim_inicio_s)} - ${formatMMSS(item.trim_fim_s)}</span>
       `;
     } else {
-      metaHtml = `<span class="position-meta-item">Nenhum vídeo atribuído</span>`;
+      // O backend pula cortes sem link em vez de derrubar a montagem, então
+      // deixa explícito aqui que este card não vira vídeo — senão a contagem
+      // da lista não bate com a do resultado final.
+      metaHtml = `<span class="position-meta-item">Sem vídeo — não entra na montagem</span>`;
     }
 
     const card = document.createElement("div");
-    card.className = "position-card";
+    card.className = hasLink ? "position-card" : "position-card cut-empty";
     card.draggable = true;
     card.setAttribute("data-old-pos", item.posicao);
     card.setAttribute("data-pos", item.posicao);
