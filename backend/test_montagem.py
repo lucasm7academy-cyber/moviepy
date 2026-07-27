@@ -96,6 +96,27 @@ checa("tres Enters criam posicoes 1, 2, 3",
 checa("quantidade acompanha o tamanho da lista", mt["quantidade"] == 3,
       f"\n    quantidade={mt['quantidade']}")
 
+# Enquadramento se propaga: ajustar a altura uma vez vale para os cortes
+# seguintes, em vez de voltar ao centro a cada corte novo.
+print("\nheranca de enquadramento:")
+mt["itens"][2]["video_y"] = 150
+mt["itens"][2]["filtro"] = "Suave"
+herdeiro = main.adicionar_item(mt["id"])
+checa("corte novo herda a altura do anterior", herdeiro["video_y"] == 150,
+      f"\n    nasceu com video_y={herdeiro['video_y']}")
+checa("corte novo herda o filtro do anterior", herdeiro["filtro"] == "Suave",
+      f"\n    nasceu com filtro={herdeiro['filtro']!r}")
+checa("herdar nao trava: o corte novo segue editavel",
+      main.definir_item(mt["id"], herdeiro["posicao"], {"video_y": -80})["video_y"] == -80)
+main.remover_item(mt["id"], herdeiro["posicao"])
+mt["itens"][2]["video_y"] = 0
+mt["itens"][2]["filtro"] = "Nenhum"
+
+primeiro = main.criar_ranking(CreateRankingRequest(titulo_geral="z", tipo="montagem"))
+checa("primeiro corte de uma montagem vazia nasce centralizado",
+      main.adicionar_item(primeiro["id"])["video_y"] == 0)
+main.lista_rankings.remove(primeiro)
+
 for it, titulo in zip(mt["itens"], ["primeiro", "segundo", "terceiro"]):
     it["titulo_item"] = titulo
 

@@ -1010,12 +1010,22 @@ class CreateRankingRequest(BaseModel):
     tipo:          str = "ranking"
 
 
-def _novo_item_ranking(posicao: int) -> dict:
-    """Item vazio de ranking/montagem na posição informada."""
+def _novo_item_ranking(posicao: int, modelo: dict | None = None) -> dict:
+    """
+    Item vazio de ranking/montagem na posição informada.
+
+    `modelo` é o item anterior, quando existe: o corte novo herda dele os
+    ajustes de enquadramento (altura vertical e filtro). Sem isso cada corte
+    nascia centralizado e você reajustava a altura um por um — e o primeiro,
+    que é salvo no mesmo Enter que o cria, ficava com a altura errada no vídeo.
+    Herdar não é o mesmo que travar: o corte novo segue editável.
+    """
     return {
         "posicao": posicao, "link": "", "duracao_original_s": None,
         "trim_inicio_s": 0.0, "trim_fim_s": 0.0, "titulo_item": "",
-        "video_y": 0, "overlay": None, "filtro": "Nenhum",
+        "video_y": (modelo or {}).get("video_y", 0),
+        "overlay": None,
+        "filtro": (modelo or {}).get("filtro", "Nenhum"),
         "narracao_texto": None, "thumb_cache": None, "status_link": "verificando",
         "tarja": dict(TARJA_DEFAULT),
         "transicao_tipo": "fade_preto",
@@ -1113,7 +1123,7 @@ def editar_ranking(rid: str, req: dict):
             # transicao_sfx é sorteado por item (dentro do helper): item criado ao
             # aumentar a quantidade antes herdava o global e destoava dos que ja existiam.
             for i in range(len(itens), qtd):
-                itens.append(_novo_item_ranking(i + 1))
+                itens.append(_novo_item_ranking(i + 1, modelo=itens[-1] if itens else None))
             rk["itens"] = itens
 
     return rk
@@ -1196,7 +1206,7 @@ def adicionar_item(rid: str):
         raise HTTPException(404, "Ranking não encontrado")
     _exigir_editavel(rk)
     itens = rk.setdefault("itens", [])
-    item = _novo_item_ranking(len(itens) + 1)
+    item = _novo_item_ranking(len(itens) + 1, modelo=itens[-1] if itens else None)
     itens.append(item)
     rk["quantidade"] = len(itens)
     return item

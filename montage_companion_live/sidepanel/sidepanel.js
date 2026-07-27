@@ -737,7 +737,20 @@ async function handleShortcutMessage(message) {
   } else if (message.type === "SHORTCUT_TITLE_SAVE_NEXT") {
     itemTitleInput.value = message.title || "";
     if (msgUrl) itemUrlInput.value = msgUrl;
-    await saveAndAdvanceToNextPosition();
+    if (semCortes) {
+      // O corte #1 acabou de nascer NESTE mesmo Enter. Avançar agora o fecharia
+      // com o formulário recém-zerado — era por isso que o primeiro clipe saía
+      // sempre centralizado (video_y=0) enquanto os outros iam na altura certa:
+      // neles você ajusta antes de apertar Enter, nele não havia esse momento.
+      // Grava o nome e deixa o #1 ativo; o próximo Enter é que avança.
+      await saveCurrentItemEditorData();
+      // loadRankingDetails não repopula o formulário quando a posição ativa
+      // continua existindo, então o que você digitou fica de pé.
+      await loadRankingDetails(activeRankingId);
+      showStatusMessage("Corte #1 criado — ajuste e aperte Enter para o próximo", "success");
+    } else {
+      await saveAndAdvanceToNextPosition();
+    }
   } else if (message.type === "YOUTUBE_NAVIGATED") {
     await updateActiveTabInfo(true);
   }
