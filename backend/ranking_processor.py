@@ -255,6 +255,50 @@ def _render_side_list_png(ranking: dict, current_posicao: int) -> str | None:
         return None
 
 
+def _render_rotulo_png(ranking: dict, item: dict) -> str | None:
+    """
+    Versão montagem da lista lateral: um PNG (1080x1920 transparente) com apenas
+    o título do corte atual — sem numeração, sem os outros itens, sem revelação
+    progressiva. Ocupa a mesma origem (x=65, y=itens_y) para que o slider de
+    altura continue valendo.
+
+    Título vazio devolve None: a montagem simplesmente não desenha nada.
+    """
+    titulo = (item.get("titulo_item") or "").strip()
+    if not titulo:
+        return None
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        from config import FONT_DEFAULT, font_path
+
+        fd, path = tempfile.mkstemp(suffix=".png", prefix="mt_rotulo_", dir=_rank_tmp_dir())
+        os.close(fd)
+
+        font_file = font_path(ranking.get("font", FONT_DEFAULT))
+        try:
+            font = ImageFont.truetype(font_file, 56)
+        except Exception:
+            font = ImageFont.load_default()
+
+        img = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        draw.text((65, int(ranking.get("itens_y") or 820)), titulo, font=font,
+                  fill="#FFFFFF", stroke_width=5, stroke_fill="black")
+
+        img.save(path, "PNG")
+        return path if os.path.exists(path) else None
+    except Exception as e:
+        print(f"[montagem] rotulo falhou: {e}")
+        return None
+
+
+def _render_lista_png(ranking: dict, item: dict, posicao: int) -> str | None:
+    """Escolhe o desenho da faixa de texto conforme o tipo do projeto."""
+    if ranking.get("tipo") == "montagem":
+        return _render_rotulo_png(ranking, item)
+    return _render_side_list_png(ranking, posicao)
+
+
 # ── 3. Montar um item ──────────────────────────────────────────────────────────
 
 def _render_title_png(ranking: dict, item: dict) -> str | None:
@@ -328,7 +372,7 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         sidelist_png = None
         title_png = None
     else:
-        sidelist_png = _render_side_list_png(ranking, posicao)
+        sidelist_png = _render_lista_png(ranking, item, posicao)
         title_png = _render_title_png(ranking, item)
     # ── Render tarja como PNG via MoviePy (1 frame, rápido) ──
     tarja_png = None
@@ -924,13 +968,22 @@ def montar_ranking(ranking: dict, emit) -> str | None:
     if not itens:
         return None
 
-    # Ordena por posição final respeitando a ordem
+    # Ordena por posição final respeitando a ordem.
+    # Montagem não ranqueia: os cortes saem sempre na ordem em que estão na lista.
     ordem = ranking.get("ordem", "decrescente")
-    itens_ordenados = sorted(itens, key=lambda x: x.get("posicao", 0), reverse=(ordem == "decrescente"))
+    e_montagem = ranking.get("tipo") == "montagem"
+    itens_ordenados = sorted(
+        itens, key=lambda x: x.get("posicao", 0),
+        reverse=(ordem == "decrescente" and not e_montagem),
+    )
 
+    rotulo_tipo = "MONTAGEM" if e_montagem else "RANKING"
     print("\n" + "="*80)
-    print(f"[PROCESSADOR] 🚀 INICIANDO RANKING: '{ranking.get('titulo_geral')}'")
-    print(f"[PROCESSADOR] Qtd: {len(itens_ordenados)} itens | Ordem: {ordem} | Overlay: {ranking.get('overlay')} | Cores: {ranking.get('esquema_cores')}")
+    print(f"[PROCESSADOR] 🚀 INICIANDO {rotulo_tipo}: '{ranking.get('titulo_geral')}'")
+    if e_montagem:
+        print(f"[PROCESSADOR] Qtd: {len(itens_ordenados)} cortes | Overlay: {ranking.get('overlay')}")
+    else:
+        print(f"[PROCESSADOR] Qtd: {len(itens_ordenados)} itens | Ordem: {ordem} | Overlay: {ranking.get('overlay')} | Cores: {ranking.get('esquema_cores')}")
     print("="*80 + "\n")
 
     from concurrent.futures import ThreadPoolExecutor
@@ -1030,7 +1083,7 @@ def montar_ranking(ranking: dict, emit) -> str | None:
             sidelist_pngs = []
             for idx, item in enumerate(itens_ordenados):
                 pos = item.get("posicao", idx + 1)
-                sidelist_pngs.append(_render_side_list_png(ranking, pos))
+                sidelist_pngs.append(_render_lista_png(ranking, item, pos))
 
             # Build FFmpeg command to overlay static mask, general title, and dynamic side lists
             inputs = ["ffmpeg", "-y", "-loglevel", "error", "-i", final]

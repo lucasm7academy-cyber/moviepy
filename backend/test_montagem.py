@@ -1,0 +1,182 @@
+"""
+Montagem = mesmo pipeline do ranking, sem a lista numerada e sem quantidade fixa.
+
+Cobre as tres coisas que a flag `tipo` decide:
+  1. rotas   — montagem nasce vazia, cortes entram/saem por rota propria,
+               e os dois tipos nao se enxergam na listagem
+  2. desenho — faixa de texto vira "so o titulo do corte atual", 1 linha em vez
+               de N linhas numeradas
+  3. ordem   — montagem ignora crescente/decrescente e segue a ordem da lista
+
+Rodar:  backend/venv/Scripts/python.exe backend/test_montagem.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import main
+import ranking_processor as rp
+from main import CreateRankingRequest
+
+FALHAS = []
+
+
+def checa(nome, condicao, detalhe=""):
+    if condicao:
+        print(f"  ok    {nome}")
+    else:
+        print(f"  FALHA {nome} {detalhe}")
+        FALHAS.append(nome)
+
+
+def bandas_de_tinta(png_path):
+    """Quantos blocos horizontais de pixel visivel o PNG tem (1 por linha de texto)."""
+    from PIL import Image
+    alpha = Image.open(png_path).convert("RGBA").getchannel("A")
+    linhas_com_tinta = [
+        y for y in range(alpha.height)
+        if alpha.crop((0, y, alpha.width, y + 1)).getbbox() is not None
+    ]
+    if not linhas_com_tinta:
+        return 0
+    bandas = 1
+    for anterior, atual in zip(linhas_com_tinta, linhas_com_tinta[1:]):
+        if atual - anterior > 1:
+            bandas += 1
+    return bandas
+
+
+# ── 1. Rotas ──────────────────────────────────────────────────────────────────
+
+main.lista_rankings.clear()
+
+rk = main.criar_ranking(CreateRankingRequest(titulo_geral="ranking", quantidade=3))
+mt = main.criar_ranking(CreateRankingRequest(titulo_geral="montagem", tipo="montagem"))
+
+print("criacao:")
+checa("ranking continua nascendo com 3 itens", len(rk["itens"]) == 3,
+      f"\n    nasceu com {len(rk['itens'])}")
+checa("ranking marcado como tipo=ranking", rk.get("tipo") == "ranking",
+      f"\n    tipo={rk.get('tipo')!r}")
+checa("montagem nasce sem nenhum corte", mt["itens"] == [],
+      f"\n    nasceu com {len(mt['itens'])}")
+checa("montagem marcada como tipo=montagem", mt.get("tipo") == "montagem",
+      f"\n    tipo={mt.get('tipo')!r}")
+
+print("\nlistagem isolada:")
+so_rankings = main.listar_rankings()
+so_montagens = main.listar_rankings(tipo="montagem")
+checa("GET sem parametro nao vaza montagem",
+      [r["id"] for r in so_rankings] == [rk["id"]],
+      f"\n    devolveu {[r['titulo_geral'] for r in so_rankings]}")
+checa("GET tipo=montagem devolve so montagem",
+      [r["id"] for r in so_montagens] == [mt["id"]],
+      f"\n    devolveu {[r['titulo_geral'] for r in so_montagens]}")
+
+print("\ncortes dinamicos:")
+criados = [main.adicionar_item(mt["id"]) for _ in range(3)]
+checa("tres Enters criam posicoes 1, 2, 3",
+      [it["posicao"] for it in criados] == [1, 2, 3],
+      f"\n    criou {[it['posicao'] for it in criados]}")
+checa("quantidade acompanha o tamanho da lista", mt["quantidade"] == 3,
+      f"\n    quantidade={mt['quantidade']}")
+
+for it, titulo in zip(mt["itens"], ["primeiro", "segundo", "terceiro"]):
+    it["titulo_item"] = titulo
+
+main.remover_item(mt["id"], 2)
+checa("apagar o corte do meio renumera para 1..N",
+      [it["posicao"] for it in mt["itens"]] == [1, 2],
+      f"\n    ficou {[it['posicao'] for it in mt['itens']]}")
+checa("renumerar nao embaralha o conteudo dos cortes",
+      [it["titulo_item"] for it in mt["itens"]] == ["primeiro", "terceiro"],
+      f"\n    ficou {[it['titulo_item'] for it in mt['itens']]}")
+checa("quantidade cai junto", mt["quantidade"] == 2,
+      f"\n    quantidade={mt['quantidade']}")
+
+erro_404 = None
+try:
+    main.remover_item(mt["id"], 99)
+except Exception as e:
+    erro_404 = e
+checa("apagar posicao inexistente da 404",
+      erro_404 is not None and getattr(erro_404, "status_code", None) == 404,
+      f"\n    levantou: {erro_404!r}")
+
+
+# ── 2. Desenho da faixa de texto ──────────────────────────────────────────────
+
+print("\ndesenho da faixa:")
+base = {"font": "Padrão", "itens_y": 820, "esquema_cores": "colorido",
+        "ordem": "decrescente",
+        "itens": [{"posicao": 1, "titulo_item": "primeiro"},
+                  {"posicao": 2, "titulo_item": "segundo"},
+                  {"posicao": 3, "titulo_item": "terceiro"}]}
+como_ranking = dict(base, tipo="ranking")
+como_montagem = dict(base, tipo="montagem")
+item_3 = base["itens"][2]
+
+png_ranking = rp._render_side_list_png(como_ranking, 3)
+png_montagem = rp._render_rotulo_png(como_montagem, item_3)
+
+checa("montagem gera PNG quando o corte tem titulo",
+      png_montagem is not None and os.path.exists(png_montagem),
+      f"\n    devolveu {png_montagem!r}")
+checa("ranking desenha uma linha por item (3 itens = 3 bandas)",
+      png_ranking is not None and bandas_de_tinta(png_ranking) == 3,
+      f"\n    bandas={bandas_de_tinta(png_ranking) if png_ranking else 'sem png'}")
+checa("montagem desenha uma unica linha (so o corte atual)",
+      png_montagem is not None and bandas_de_tinta(png_montagem) == 1,
+      f"\n    bandas={bandas_de_tinta(png_montagem) if png_montagem else 'sem png'}")
+
+vazio = rp._render_rotulo_png(como_montagem, {"posicao": 1, "titulo_item": "  "})
+checa("corte sem titulo nao desenha nada", vazio is None,
+      f"\n    devolveu {vazio!r}")
+
+print("\ndespacho por tipo:")
+checa("montagem usa o rotulo",
+      bandas_de_tinta(rp._render_lista_png(como_montagem, item_3, 3)) == 1)
+checa("ranking usa a lista numerada",
+      bandas_de_tinta(rp._render_lista_png(como_ranking, item_3, 3)) == 3)
+
+
+# ── 3. Ordem dos cortes ───────────────────────────────────────────────────────
+
+print("\nordem no video:")
+
+
+def ordem_processada(ranking):
+    """Roda montar_ranking com o pesado mockado e devolve a ordem das posicoes."""
+    capturado = []
+    montar_item_original = rp.montar_item
+    concatenar_original = rp.concatenar_ranking
+    rp.montar_item = lambda rk_, item, pos, idx, emit: f"/fake/{pos}.mp4"
+
+    def concatenar_espiao(paths, itens_ordenados, *a, **k):
+        capturado.extend(it["posicao"] for it in itens_ordenados)
+        return None            # aborta o pipeline logo apos a ordenacao
+
+    rp.concatenar_ranking = concatenar_espiao
+    try:
+        rp.montar_ranking(ranking, lambda ev: None)
+    finally:
+        rp.montar_item = montar_item_original
+        rp.concatenar_ranking = concatenar_original
+    return capturado
+
+
+ordem_rk = ordem_processada(dict(como_ranking))
+ordem_mt = ordem_processada(dict(como_montagem))
+checa("ranking decrescente continua saindo 3, 2, 1", ordem_rk == [3, 2, 1],
+      f"\n    saiu {ordem_rk}")
+checa("montagem ignora 'decrescente' e sai 1, 2, 3", ordem_mt == [1, 2, 3],
+      f"\n    saiu {ordem_mt}")
+
+
+print()
+if FALHAS:
+    print(f"{len(FALHAS)} falha(s): {', '.join(FALHAS)}")
+    sys.exit(1)
+print("todos os testes passaram")
+sys.exit(0)

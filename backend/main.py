@@ -1006,14 +1006,13 @@ class CreateRankingRequest(BaseModel):
     legendar_titulo_geral: bool = False
     trilha_fundo:  str | None = None
     trilha_modo:   str | None = "50_50"
+    tipo:          str = "ranking"
 
 
-@app.post("/api/ranking")
-def criar_ranking(req: CreateRankingRequest):
-    """Cria um ranking com N itens vazios (posições 1..N)."""
-    qtd = req.quantidade if req.quantidade in RANKING_QUANTIDADES else RANKING_QUANTIDADES[0]
-    itens = [{
-        "posicao": i + 1, "link": "", "duracao_original_s": None,
+def _novo_item_ranking(posicao: int) -> dict:
+    """Item vazio de ranking/montagem na posição informada."""
+    return {
+        "posicao": posicao, "link": "", "duracao_original_s": None,
         "trim_inicio_s": 0.0, "trim_fim_s": 0.0, "titulo_item": "",
         "video_y": 0, "overlay": None, "filtro": "Nenhum",
         "narracao_texto": None, "thumb_cache": None, "status_link": "verificando",
@@ -1021,9 +1020,26 @@ def criar_ranking(req: CreateRankingRequest):
         "transicao_tipo": "fade_preto",
         # Sorteado por item para a transição alternar dentro do mesmo vídeo.
         "transicao_sfx": random.choice(RANKING_TRANSICAO_SFX_POOL),
-    } for i in range(qtd)]
+    }
+
+
+@app.post("/api/ranking")
+def criar_ranking(req: CreateRankingRequest):
+    """
+    Cria um ranking com N itens vazios (posições 1..N).
+
+    Montagem (`tipo="montagem"`) nasce sem nenhum item: a quantidade é dinâmica,
+    cada corte entra via POST /api/ranking/{rid}/items.
+    """
+    tipo = "montagem" if req.tipo == "montagem" else "ranking"
+    if tipo == "montagem":
+        qtd = 0
+    else:
+        qtd = req.quantidade if req.quantidade in RANKING_QUANTIDADES else RANKING_QUANTIDADES[0]
+    itens = [_novo_item_ranking(i + 1) for i in range(qtd)]
     rk = {
         "id": str(uuid.uuid4()),
+        "tipo": tipo,
         "titulo_geral": req.titulo_geral,
         "ordem": req.ordem if req.ordem in ("decrescente", "crescente") else RANKING_ORDEM_DEFAULT,
         "quantidade": qtd,
@@ -1056,8 +1072,13 @@ def criar_ranking(req: CreateRankingRequest):
 
 
 @app.get("/api/ranking")
-def listar_rankings():
-    return lista_rankings
+def listar_rankings(tipo: str = "ranking"):
+    """
+    Lista rankings do tipo pedido. O default "ranking" mantém a extensão de
+    ranking (que chama sem parâmetro) vendo só rankings, sem precisar mudar.
+    Objetos criados antes do campo `tipo` contam como "ranking".
+    """
+    return [rk for rk in lista_rankings if rk.get("tipo", "ranking") == tipo]
 
 
 @app.get("/api/ranking/{rid}")
@@ -1087,18 +1108,10 @@ def editar_ranking(rid: str, req: dict):
         if len(itens) > qtd:
             rk["itens"] = itens[:qtd]
         elif len(itens) < qtd:
+            # transicao_sfx é sorteado por item (dentro do helper): item criado ao
+            # aumentar a quantidade antes herdava o global e destoava dos que ja existiam.
             for i in range(len(itens), qtd):
-                itens.append({
-                    "posicao": i + 1, "link": "", "duracao_original_s": None,
-                    "trim_inicio_s": 0.0, "trim_fim_s": 0.0, "titulo_item": "",
-                    "video_y": 0, "overlay": None, "filtro": "Nenhum",
-                    "narracao_texto": None, "thumb_cache": None, "status_link": "verificando",
-                    "tarja": dict(TARJA_DEFAULT),
-                    "transicao_tipo": "fade_preto",
-                    # Sorteado também aqui: item criado ao aumentar a quantidade
-                    # antes herdava o global e destoava dos que ja existiam.
-                    "transicao_sfx": random.choice(RANKING_TRANSICAO_SFX_POOL),
-                })
+                itens.append(_novo_item_ranking(i + 1))
             rk["itens"] = itens
 
     return rk
@@ -1164,6 +1177,42 @@ def definir_item(rid: str, posicao: int, req: dict):
             elif dur and item["trim_fim_s"] > dur:
                 item["trim_fim_s"] = float(dur)
     return item
+
+
+@app.post("/api/ranking/{rid}/items")
+def adicionar_item(rid: str):
+    """
+    Cria um corte vazio no fim da lista e devolve ele.
+
+    Usado pela extensão de montagem, onde a quantidade de cortes é dinâmica em
+    vez de presa em 3/4/5 (`RANKING_QUANTIDADES`).
+    """
+    rk = _buscar_ranking(rid)
+    if not rk:
+        raise HTTPException(404, "Ranking não encontrado")
+    itens = rk.setdefault("itens", [])
+    item = _novo_item_ranking(len(itens) + 1)
+    itens.append(item)
+    rk["quantidade"] = len(itens)
+    return item
+
+
+@app.delete("/api/ranking/{rid}/items/{posicao}")
+def remover_item(rid: str, posicao: int):
+    """Remove um corte e renumera as posições restantes para 1..N."""
+    rk = _buscar_ranking(rid)
+    if not rk:
+        raise HTTPException(404, "Ranking não encontrado")
+    itens = rk.get("itens", [])
+    restantes = [it for it in itens if it.get("posicao") != posicao]
+    if len(restantes) == len(itens):
+        raise HTTPException(404, "Posição não encontrada")
+    restantes.sort(key=lambda it: it.get("posicao", 0))
+    for nova_pos, it in enumerate(restantes, start=1):
+        it["posicao"] = nova_pos
+    rk["itens"] = restantes
+    rk["quantidade"] = len(restantes)
+    return {"ok": True, "itens": restantes}
 
 
 @app.patch("/api/ranking/{rid}/reorder")
