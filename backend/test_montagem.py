@@ -104,6 +104,39 @@ checa("apagar posicao inexistente da 404",
       erro_404 is not None and getattr(erro_404, "status_code", None) == 404,
       f"\n    levantou: {erro_404!r}")
 
+# Sequencia exata que a extensao dispara a cada Enter no YouTube:
+# cria o corte, grava titulo/link/trim nele, cria o proximo.
+print("\nfluxo do Enter (ponta a ponta):")
+main.lista_rankings.clear()
+fluxo = main.criar_ranking(CreateRankingRequest(titulo_geral="melhores momentos", tipo="montagem"))
+main.obter_duracao = lambda link: 120.0        # nao bate no yt-dlp durante o teste
+
+erro_fluxo = None
+try:
+    for n, titulo in enumerate(["golaco", "defesaca", "frango"], start=1):
+        corte = main.adicionar_item(fluxo["id"])
+        main.definir_item(fluxo["id"], corte["posicao"], {
+            "link": f"https://www.youtube.com/watch?v=video{n}",
+            "titulo_item": titulo,
+            "trim_inicio_s": 10.0 * n,
+            "trim_fim_s": 10.0 * n + 8.0,
+        })
+except Exception as e:
+    erro_fluxo = e
+
+checa("tres Enters nao levantam excecao", erro_fluxo is None,
+      f"\n    levantou: {type(erro_fluxo).__name__}: {erro_fluxo}")
+checa("os tres cortes ficaram gravados na ordem",
+      [it["titulo_item"] for it in fluxo["itens"]] == ["golaco", "defesaca", "frango"],
+      f"\n    ficou {[it['titulo_item'] for it in fluxo['itens']]}")
+checa("cada corte guardou seu proprio recorte",
+      [(it["trim_inicio_s"], it["trim_fim_s"]) for it in fluxo["itens"]]
+      == [(10.0, 18.0), (20.0, 28.0), (30.0, 38.0)],
+      f"\n    ficou {[(it['trim_inicio_s'], it['trim_fim_s']) for it in fluxo['itens']]}")
+checa("montagem sem limite de 3/4/5 (RANKING_QUANTIDADES)",
+      len(fluxo["itens"]) == 3 and main.adicionar_item(fluxo["id"])["posicao"] == 4,
+      f"\n    ficou com {len(fluxo['itens'])}")
+
 
 # ── 2. Desenho da faixa de texto ──────────────────────────────────────────────
 
