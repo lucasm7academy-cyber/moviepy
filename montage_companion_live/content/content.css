@@ -1,7 +1,7 @@
 /* MoviePy YouTube Shortcuts — Inline Styles */
 
 /* ── Toast Notification ──────────────────────────────────────────────── */
-#__mp_toast {
+#__mp_mont_toast {
   position: fixed;
   bottom: 100px;
   left: 50%;
@@ -21,12 +21,12 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
 
-#__mp_toast.show {
+#__mp_mont_toast.show {
   opacity: 1;
 }
 
 /* ── Title Overlay ───────────────────────────────────────────────────── */
-#__mp_title_overlay {
+#__mp_mont_title_overlay {
   display: none;
   position: fixed;
   inset: 0;
@@ -37,7 +37,7 @@
   padding-top: 120px;
 }
 
-#__mp_title_overlay.show {
+#__mp_mont_title_overlay.show {
   display: flex;
 }
 

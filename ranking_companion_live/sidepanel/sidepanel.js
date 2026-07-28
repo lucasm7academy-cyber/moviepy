@@ -729,7 +729,16 @@ function setupEventListeners() {
 
   // YouTube shortcuts from content script
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    handleShortcutMessage(message);
+    // Responder ao ping é o que prova que este painel está aberto.
+    if (message && message.type === "PANEL_PING") {
+      sendResponse({ painel: true });
+      return false;
+    }
+    // O .catch existe porque a promise era largada solta: qualquer exceção
+    // dentro do handler virava unhandled rejection e o atalho falhava calado.
+    handleShortcutMessage(message).catch((err) => {
+      console.error("Atalho do YouTube falhou:", err);
+    });
   });
 }
 

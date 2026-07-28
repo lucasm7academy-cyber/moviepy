@@ -15,6 +15,11 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // PANEL_PING é respondido SÓ pelo painel: é assim que o content script
+  // descobre se o painel desta extensão está aberto. Se o service worker
+  // respondesse, a resposta seria sempre "sim" e as duas extensões MoviePy
+  // desenhariam a caixinha de título ao mesmo tempo.
+  if (message && message.type === "PANEL_PING") return false;
   sendResponse({ status: "received" });
   return true;
 });

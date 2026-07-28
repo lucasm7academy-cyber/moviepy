@@ -1,8 +1,8 @@
 (function () {
   "use strict";
 
-  if (window.__moviepy_cs_loaded) return;
-  window.__moviepy_cs_loaded = true;
+  if (window.__moviepy_cs_rank) return;
+  window.__moviepy_cs_rank = true;
 
   // Envia mensagem de forma segura sem estourar "Extension context invalidated"
   function safeSendMessage(msg, callback) {
@@ -34,7 +34,7 @@
   // Badge no topo da tela do YouTube
   var badge = document.createElement("div");
   badge.style.cssText = "position:fixed;top:0;left:0;z-index:9999999;background:#FFD400;color:#000;padding:3px 10px;font:bold 11px monospace;border-bottom-right-radius:4px;";
-  badge.textContent = "MP ✓ Z-início X-fim+título";
+  badge.textContent = "MP RANKING ✓ Z-início X-fim+título";
   appendToBody(badge);
 
   // Notificação Toast
@@ -43,7 +43,7 @@
   function showToast(text) {
     if (!toastEl) {
       toastEl = document.createElement("div");
-      toastEl.id = "__mp_toast";
+      toastEl.id = "__mp_rank_toast";
       appendToBody(toastEl);
     }
     toastEl.textContent = text;
@@ -112,28 +112,28 @@
 
   function createOverlay() {
     // Evita duplicar o card se já existir no DOM
-    var existing = document.getElementById("__mp_title_overlay");
+    var existing = document.getElementById("__mp_rank_title_overlay");
     if (existing) {
       overlayEl = existing;
-      overlayInput = document.getElementById("__mp_title_input");
+      overlayInput = document.getElementById("__mp_rank_title_input");
       return;
     }
 
     overlayEl = document.createElement("div");
-    overlayEl.id = "__mp_title_overlay";
+    overlayEl.id = "__mp_rank_title_overlay";
     overlayEl.innerHTML =
       '<div class="__mp_title_box">' +
       '<span style="font-weight:bold;color:#FFD400;font-size:14px;display:block;">🎬 Título do Item do Ranking:</span>' +
-      '<input type="text" id="__mp_title_input" placeholder="Digite o título (ou deixe em branco)..." autocomplete="off" />' +
+      '<input type="text" id="__mp_rank_title_input" placeholder="Digite o título (ou deixe em branco)..." autocomplete="off" />' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:11px;color:#999;">' +
       '<span>↵ Enter = Salvar | Esc = Cancelar</span>' +
-      '<button id="__mp_title_btn_save" style="background:#FFD400;color:#000;border:none;padding:6px 16px;border-radius:6px;font-weight:bold;cursor:pointer;">Salvar e Avançar ➔</button>' +
+      '<button id="__mp_rank_title_btn_save" style="background:#FFD400;color:#000;border:none;padding:6px 16px;border-radius:6px;font-weight:bold;cursor:pointer;">Salvar e Avançar ➔</button>' +
       '</div>' +
       '</div>';
     appendToBody(overlayEl);
-    overlayInput = document.getElementById("__mp_title_input");
+    overlayInput = document.getElementById("__mp_rank_title_input");
 
-    var saveBtn = document.getElementById("__mp_title_btn_save");
+    var saveBtn = document.getElementById("__mp_rank_title_btn_save");
     if (saveBtn) {
       saveBtn.addEventListener("click", function (e) {
         e.preventDefault();
@@ -146,12 +146,10 @@
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
         e.stopPropagation();
-        e.stopImmediatePropagation();
         submitTitle();
       } else if (e.key === "Escape" || e.keyCode === 27) {
         e.preventDefault();
         e.stopPropagation();
-        e.stopImmediatePropagation();
         hideOverlay();
       }
     }, true);
@@ -161,18 +159,41 @@
     });
   }
 
-  function showOverlay() {
-    createOverlay();
-    // Presetar com uma palavra genérica aleatória (Goat, Insane, Receba...).
-    // O usuário pode dar Enter pra manter, ou digitar/apagar pra trocar.
-    overlayInput.value = pickRandomWord();
-    overlayEl.className = "show";
-    setTimeout(function () {
-      if (overlayInput) {
-        overlayInput.focus();
-        overlayInput.select();
+  // Pergunta ao painel DESTA extensão se ele está aberto. Painel fechado =
+  // ninguém responde, o Chrome seta runtime.lastError e `res` vem undefined.
+  // É o que faz só uma extensão MoviePy reagir por aba: as duas recebem o
+  // mesmo SHOW_OVERLAY (postMessage é broadcast), mas só a que você está
+  // usando de fato desenha a caixinha.
+  function painelAberto(cb) {
+    try {
+      if (!(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id)) {
+        return cb(false);
       }
-    }, 50);
+      chrome.runtime.sendMessage({ type: "PANEL_PING" }, function (res) {
+        // Ler o lastError aqui evita o aviso "Unchecked runtime.lastError".
+        var semResposta = chrome.runtime.lastError;
+        cb(!semResposta && !!res && res.painel === true);
+      });
+    } catch (e) {
+      cb(false);
+    }
+  }
+
+  function showOverlay() {
+    painelAberto(function (aberto) {
+      if (!aberto) return;
+      createOverlay();
+      // Presetar com uma palavra genérica aleatória (Goat, Insane, Receba...).
+      // O usuário pode dar Enter pra manter, ou digitar/apagar pra trocar.
+      overlayInput.value = pickRandomWord();
+      overlayEl.className = "show";
+      setTimeout(function () {
+        if (overlayInput) {
+          overlayInput.focus();
+          overlayInput.select();
+        }
+      }, 50);
+    });
   }
 
   function hideOverlay() {
@@ -187,12 +208,10 @@
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       e.stopPropagation();
-      e.stopImmediatePropagation();
       submitTitle();
     } else if (e.key === "Escape" || e.keyCode === 27) {
       e.preventDefault();
       e.stopPropagation();
-      e.stopImmediatePropagation();
       hideOverlay();
     }
   }, true);
@@ -201,7 +220,7 @@
   window.addEventListener("message", function (event) {
     if (event.source !== window) return;
     var data = event.data;
-    if (!data || data.source !== "MOVIEPY") return;
+    if (!data || data.source !== "MOVIEPY_RANK") return;
 
     var currentUrl = window.location.href;
     var currentTitle = cleanYTTitle(document.title);
