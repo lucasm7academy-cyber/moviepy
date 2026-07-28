@@ -55,7 +55,7 @@ rk = main.criar_ranking(CreateRankingRequest(titulo_geral="ranking", quantidade=
 mt = main.criar_ranking(CreateRankingRequest(titulo_geral="montagem", tipo="montagem"))
 
 print("criacao:")
-checa("ranking continua nascendo com 3 itens", len(rk["itens"]) == 3,
+checa("quantidade explicita ainda e honrada no ranking", len(rk["itens"]) == 3,
       f"\n    nasceu com {len(rk['itens'])}")
 checa("ranking marcado como tipo=ranking", rk.get("tipo") == "ranking",
       f"\n    tipo={rk.get('tipo')!r}")
@@ -375,15 +375,26 @@ so_vazios = dict(base, tipo="montagem", itens=[{"posicao": 1, "titulo_item": "",
 checa("montagem sem nenhum corte com link desiste (nao ha o que emendar)",
       rp.montar_ranking(so_vazios, lambda ev: None) is None)
 
-# Ranking mantem o comportamento antigo: posicao vazia e erro do usuario,
-# entao falha alto em vez de encolher o video sem avisar.
-rk_com_vazio = dict(base, tipo="ranking", itens=[
+# O ranking tambem cresce a cada Enter, entao tambem herda a sobra vazia do
+# fim. So que ali os dois casos se separam: sobra no fim e artefato do atalho,
+# buraco no meio furaria a numeracao da lista lateral.
+rk_sobra_no_fim = dict(base, tipo="ranking", itens=[
+    {"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
+    {"posicao": 2, "titulo_item": "segundo", "link": "http://y/2"},
+    {"posicao": 3, "titulo_item": "", "link": ""},     # criada pelo ultimo Enter
+])
+checa("ranking descarta a posicao vazia do fim",
+      ordem_processada(rk_sobra_no_fim) == [2, 1],
+      f"\n    chegou na emenda: {ordem_processada(rk_sobra_no_fim)}")
+
+rk_vazio_no_meio = dict(base, tipo="ranking", itens=[
     {"posicao": 1, "titulo_item": "primeiro", "link": "http://y/1"},
     {"posicao": 2, "titulo_item": "", "link": ""},
+    {"posicao": 3, "titulo_item": "terceiro", "link": "http://y/3"},
 ])
-checa("ranking com posicao vazia continua falhando alto",
-      ordem_processada(rk_com_vazio) == [],
-      f"\n    chegou na emenda: {ordem_processada(rk_com_vazio)}")
+checa("ranking com posicao vazia no meio continua falhando alto",
+      ordem_processada(rk_vazio_no_meio) == [],
+      f"\n    chegou na emenda: {ordem_processada(rk_vazio_no_meio)}")
 
 
 print()

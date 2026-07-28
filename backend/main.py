@@ -72,7 +72,7 @@ import drive_uploader
 import pastas
 import ranking_processor as ranking_p
 from config import (
-    RANKING_QUANTIDADES, RANKING_ORDEM_DEFAULT, RANKING_DURACAO_FIXA_DEFAULT,
+    RANKING_ORDEM_DEFAULT, RANKING_DURACAO_FIXA_DEFAULT,
     RANKING_COR_TITULO_DEFAULT, RANKING_TRILHA_MODO_DEFAULT,
     RANKING_TRANSICAO_DEFAULT, RANKING_OUTRO_DEFAULT_TEXTO, RANKING_OUTRO_DEFAULT,
 )
@@ -1000,7 +1000,9 @@ def list_music():
 
 class CreateRankingRequest(BaseModel):
     titulo_geral:  str = ""
-    quantidade:    int = 3
+    # Zero = nasce vazio e cresce a cada Enter. Quem quiser posições
+    # pré-criadas ainda pode pedir um número explícito.
+    quantidade:    int = 0
     ordem:         str = "decrescente"
     overlay:       str | None = None
     narrar_titulo_geral: bool = False
@@ -1037,16 +1039,15 @@ def _novo_item_ranking(posicao: int, modelo: dict | None = None) -> dict:
 @app.post("/api/ranking")
 def criar_ranking(req: CreateRankingRequest):
     """
-    Cria um ranking com N itens vazios (posições 1..N).
+    Cria um projeto vazio. A quantidade de itens é dinâmica nos dois tipos: cada
+    Enter no YouTube entra via POST /api/ranking/{rid}/items.
 
-    Montagem (`tipo="montagem"`) nasce sem nenhum item: a quantidade é dinâmica,
-    cada corte entra via POST /api/ranking/{rid}/items.
+    `quantidade` continua honrada para quem quiser as posições pré-criadas (o
+    preset de teste, os testes), mas sem o antigo teto de 3/4/5: a quantidade de
+    itens só se conhece depois de curar, não antes.
     """
     tipo = "montagem" if req.tipo == "montagem" else "ranking"
-    if tipo == "montagem":
-        qtd = 0
-    else:
-        qtd = req.quantidade if req.quantidade in RANKING_QUANTIDADES else RANKING_QUANTIDADES[0]
+    qtd = 0 if tipo == "montagem" else max(0, req.quantidade)
     itens = [_novo_item_ranking(i + 1) for i in range(qtd)]
     rk = {
         "id": str(uuid.uuid4()),

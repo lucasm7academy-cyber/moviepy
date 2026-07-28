@@ -72,23 +72,16 @@
                   <label for="newRankingTitle" class="field-label">Título Geral</label>
                   <textarea id="newRankingTitle" rows="2" placeholder="Ex: Top 5 Gols&#10;(Aperte Enter para segunda linha)">RANKING</textarea>
                 </div>
-                <div class="field-row">
-                  <div class="field">
-                    <label for="newRankingQty" class="field-label">Qtd. Itens</label>
-                    <select id="newRankingQty" class="select-field">
-                      <option value="3">3 Posições</option>
-                      <option value="4">4 Posições</option>
-                      <option value="5">5 Posições</option>
-                    </select>
-                  </div>
-                  <div class="field">
-                    <label for="newRankingOrder" class="field-label">Ordem</label>
-                    <select id="newRankingOrder" class="select-field">
-                      <option value="decrescente">Decrescente (3º → 1º)</option>
-                      <option value="crescente">Crescente (1º → 3º)</option>
-                    </select>
-                  </div>
+                <div class="field">
+                  <label for="newRankingOrder" class="field-label">Ordem</label>
+                  <select id="newRankingOrder" class="select-field">
+                    <option value="decrescente">Decrescente (último → 1º)</option>
+                    <option value="crescente">Crescente (1º → último)</option>
+                  </select>
                 </div>
+                <p class="field-hint" style="font-size: 11px; color: var(--muted); margin: 2px 0 0;">
+                  O ranking nasce vazio. Cada Enter no YouTube cria a próxima posição.
+                </p>
                 <button type="button" id="btnSubmitCreateRanking" class="btn btn-primary" style="width: 100%; margin-top: 4px;">Criar Ranking 🌟</button>
               </div>
             </div>
@@ -367,6 +360,10 @@
             <div id="rankingItemsList" class="positions-list" style="display: none;">
               <!-- Dynamically generated list of positions -->
             </div>
+
+            <button type="button" id="btnAddPosition" class="btn btn-secondary" style="display: none; width: 100%; margin-top: 8px;">
+              + Nova posição
+            </button>
           </section>
 
           <!-- Quick Actions (Drive Folder & Process button) -->

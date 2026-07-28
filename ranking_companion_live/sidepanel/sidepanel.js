@@ -44,7 +44,6 @@ const newRankingTitle = document.getElementById("newRankingTitle");
 // Fica aqui e não hardcoded no JS para haver um lugar só onde o preset é
 // definido: o proprio sidepanel.html.
 const NEW_RANKING_TITULO_PRESET = newRankingTitle ? newRankingTitle.value : "";
-const newRankingQty = document.getElementById("newRankingQty");
 const newRankingOrder = document.getElementById("newRankingOrder");
 const btnSubmitCreateRanking = document.getElementById("btnSubmitCreateRanking");
 
@@ -106,6 +105,7 @@ const tarjaHInput = document.getElementById("tarjaHInput");
 
 const noRankingSelectedMsg = document.getElementById("noRankingSelectedMsg");
 const rankingItemsList = document.getElementById("rankingItemsList");
+const btnAddPosition = document.getElementById("btnAddPosition");
 
 const rankingActionsSection = document.getElementById("rankingActionsSection");
 const driveFolderSelect = document.getElementById("driveFolderSelect");
@@ -536,6 +536,9 @@ function setupEventListeners() {
   // Submit Create Ranking
   btnSubmitCreateRanking.addEventListener("click", createNewRanking);
 
+  // Cria uma posição sem depender do Enter no YouTube.
+  btnAddPosition.addEventListener("click", () => criarNovaPosicao());
+
   // Sync double range slider values
   trimInicioSlider.addEventListener("input", () => updateDoubleSlider(true));
   trimFimSlider.addEventListener("input", () => updateDoubleSlider(false));
@@ -743,7 +746,14 @@ async function handleShortcutMessage(message) {
     }
   }
 
-  if (!activePositionEditing) activePositionEditing = 1;
+  // Ranking nasce vazio: o primeiro atalho precisa criar a posição #1 antes de
+  // ter onde gravar o tempo/título. Sem isso o Enter inicial cairia no vazio.
+  const semPosicoes = !activeRankingData || !(activeRankingData.itens || []).length;
+  if (semPosicoes) {
+    await criarNovaPosicao({ silencioso: true });
+  } else if (!activePositionEditing) {
+    activePositionEditing = 1;
+  }
 
   const msgUrl = message.url || currentTabVideoUrl;
   const msgTitle = message.title || currentTabVideoTitle;
@@ -785,28 +795,55 @@ async function handleShortcutMessage(message) {
   } else if (message.type === "SHORTCUT_TITLE_SAVE_NEXT") {
     itemTitleInput.value = message.title || "";
     if (msgUrl) itemUrlInput.value = msgUrl;
-    await saveAndAdvanceToNextPosition();
+    if (semPosicoes) {
+      // A posição #1 acabou de nascer NESTE mesmo Enter. Avançar agora a
+      // fecharia com o formulário recém-zerado — era por isso que o primeiro
+      // clipe saía sempre centralizado (video_y=0) enquanto os outros iam na
+      // altura certa: neles você ajusta antes de apertar Enter, nele não havia
+      // esse momento. Grava o nome e deixa a #1 ativa; o próximo Enter avança.
+      await saveCurrentItemEditorData();
+      // loadRankingDetails não repopula o formulário quando a posição ativa
+      // continua existindo, então o que você digitou fica de pé.
+      await loadRankingDetails(activeRankingId);
+      showStatusMessage("Posição #1 criada — ajuste e aperte Enter para a próxima", "success");
+    } else {
+      await saveAndAdvanceToNextPosition();
+    }
   } else if (message.type === "YOUTUBE_NAVIGATED") {
     await updateActiveTabInfo(true);
   }
 }
 
+// Enter no YouTube: salva a posição em edição e abre a próxima.
+// No fim da lista (o caso normal, curando de forma linear) cria uma posição
+// nova — é isso que tira o ranking do teto de 3/4/5. No meio da lista, apenas
+// avança para a que já existe, para não furar a sequência quando você volta
+// atrás para corrigir algo.
 async function saveAndAdvanceToNextPosition() {
   await saveCurrentItemEditorData();
   if (!activeRankingData || !activeRankingData.itens) return;
+
   const total = activeRankingData.itens.length;
-  let next = (activePositionEditing || 1) + 1;
-  if (next > total) next = 1;
+  const atual = activePositionEditing || total;
+
+  if (atual >= total) {
+    const nova = await criarNovaPosicao({ silencioso: true });
+    if (nova) {
+      await updateActiveTabInfo(true);
+      showStatusMessage(`Posição #${nova.posicao} criada`, "success");
+    }
+    return;
+  }
+
+  const next = atual + 1;
   const nextItem = activeRankingData.itens.find(it => it.posicao === next);
   if (nextItem) {
     activePositionEditing = next;
     populateFormWithItem(nextItem);
     await updateActiveTabInfo(true);
-    if (activeRankingData) {
-      renderRankingItems(activeRankingData);
-      updateLivePreviewItems();
-      updateLivePreviewOverlay();
-    }
+    renderRankingItems(activeRankingData);
+    updateLivePreviewItems();
+    updateLivePreviewOverlay();
     showStatusMessage(`Avançado para posição #${next}`, "success");
   }
 }
@@ -1066,6 +1103,7 @@ async function loadRankingDetails(rid) {
     rankingItemsList.style.display = "flex";
     rankingActionsSection.style.display = "block";
     selectedRankingConfig.style.display = "block";
+    if (btnAddPosition) btnAddPosition.style.display = "block";
 
     globalTitleInput.value = ranking.titulo_geral || "";
     globalOverlaySelect.value = ranking.overlay || "";
@@ -1131,6 +1169,7 @@ async function loadRankingDetails(rid) {
 function hideRankingDetails() {
   noRankingSelectedMsg.style.display = "block";
   rankingItemsList.style.display = "none";
+  if (btnAddPosition) btnAddPosition.style.display = "none";
   rankingActionsSection.style.display = "none";
   selectedRankingConfig.style.display = "none";
   activeRankingData = null;
@@ -1140,15 +1179,19 @@ function hideRankingDetails() {
 function renderRankingItems(ranking) {
   rankingItemsList.innerHTML = "";
   if (!ranking.itens || ranking.itens.length === 0) {
-    rankingItemsList.innerHTML = '<div class="alert-box alert-info">Nenhuma posição encontrada.</div>';
+    rankingItemsList.innerHTML =
+      '<div class="alert-box alert-info">Ranking vazio. Aperte Enter no YouTube (ou use o botão abaixo) para criar a posição #1.</div>';
     return;
   }
 
   const sortedItens = [...ranking.itens].sort((a, b) => a.posicao - b.posicao);
 
-  sortedItens.forEach((item) => {
+  sortedItens.forEach((item, idx) => {
     const hasLink = !!item.link;
     const isTopItem = item.posicao === 1;
+    // O backend descarta a posição vazia do FIM (sobra normal do Enter) mas
+    // falha alto na do meio, que furaria a numeração. O card avisa qual é qual.
+    const ehUltima = idx === sortedItens.length - 1;
 
     let metaHtml = "";
     if (hasLink) {
@@ -1166,12 +1209,14 @@ function renderRankingItems(ranking) {
       metaHtml = `
         <span class="position-meta-item">⏱️ ${formatMMSS(item.trim_inicio_s)} - ${formatMMSS(item.trim_fim_s)} - ${durTxt}</span>
       `;
+    } else if (ehUltima) {
+      metaHtml = `<span class="position-meta-item">Sem vídeo — descartada ao gerar</span>`;
     } else {
-      metaHtml = `<span class="position-meta-item">Nenhum vídeo atribuído</span>`;
+      metaHtml = `<span class="position-meta-item">⚠️ Sem vídeo — vai travar o ranking</span>`;
     }
 
     const card = document.createElement("div");
-    card.className = "position-card";
+    card.className = hasLink ? "position-card" : "position-card pos-empty";
     card.draggable = true;
     card.setAttribute("data-old-pos", item.posicao);
     card.setAttribute("data-pos", item.posicao);
@@ -1189,7 +1234,14 @@ function renderRankingItems(ranking) {
         </div>
         <div class="position-meta">${metaHtml}</div>
       </div>
+      <button type="button" class="btn-icon-only btn-danger-text btn-del-pos" title="Apagar posição #${item.posicao}">🗑️</button>
     `;
+
+    // stopPropagation: sem isso o clique na lixeira também selecionaria o card.
+    card.querySelector(".btn-del-pos").addEventListener("click", (e) => {
+      e.stopPropagation();
+      apagarPosicao(item.posicao);
+    });
 
     // Drag and Drop Event Listeners
     card.addEventListener("dragstart", (e) => {
@@ -1269,7 +1321,6 @@ function renderRankingItems(ranking) {
 
 async function createNewRanking() {
   const title = newRankingTitle.value.trim();
-  const qty = parseInt(newRankingQty.value, 10) || 3;
   const order = newRankingOrder ? newRankingOrder.value : "decrescente";
 
   if (!title) {
@@ -1284,9 +1335,9 @@ async function createNewRanking() {
   }
 
   try {
+    // Sem `quantidade`: o ranking nasce vazio e cresce a cada Enter.
     const payload = {
       titulo_geral: title,
-      quantidade: qty,
       ordem: order
     };
     if (defaultMusic) {
@@ -1312,13 +1363,73 @@ async function createNewRanking() {
     if (btnToggleCreateRanking) btnToggleCreateRanking.textContent = "+ Novo";
 
     activeRankingId = newRanking.id;
+    // Nasce sem posições: zerar aqui evita herdar a posição em edição do
+    // ranking anterior, que não existe neste.
+    activePositionEditing = null;
     chrome.storage.local.set({ lastRankingId: activeRankingId });
-    showStatusMessage("Ranking criado com sucesso!", "success");
+    showStatusMessage("Ranking criado! Aperte Enter no YouTube para a 1ª posição.", "success");
     
     await loadRankings();
   } catch (e) {
     console.error("Erro em createNewRanking:", e);
     showStatusMessage("Falha ao criar o ranking", "error");
+  }
+}
+
+// ── Posições dinâmicas ──
+// O ranking não tem mais posições pré-alocadas: cada uma é criada sob demanda
+// (Enter no YouTube ou botão "+ Nova posição") e pode ser apagada a qualquer
+// hora. A lista lateral do vídeo é desenhada só na hora de gerar, quando o
+// total já é conhecido.
+
+async function criarNovaPosicao({ silencioso = false } = {}) {
+  if (!activeRankingId) {
+    showStatusMessage("Crie um ranking primeiro!", "error");
+    return null;
+  }
+  try {
+    const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}/items`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const nova = await res.json();
+
+    activePositionEditing = nova.posicao;
+    await loadRankingDetails(activeRankingId);
+    populateFormWithItem(nova);
+    if (!silencioso) showStatusMessage(`Posição #${nova.posicao} criada`, "success");
+    return nova;
+  } catch (e) {
+    console.error("Erro ao criar posição:", e);
+    showStatusMessage("Falha ao criar a posição", "error");
+    return null;
+  }
+}
+
+async function apagarPosicao(posicao) {
+  if (!activeRankingId) return;
+  try {
+    const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}/items/${posicao}`, {
+      method: "DELETE"
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    // O backend renumera 1..N, então a posição em edição pode ter mudado de
+    // significado. Volta para a anterior (ou nenhuma, se a lista esvaziou).
+    const restantes = (await res.json()).itens || [];
+    if (restantes.length === 0) {
+      activePositionEditing = null;
+      itemEditorSection.style.display = "none";
+    } else if (activePositionEditing >= posicao) {
+      activePositionEditing = Math.max(1, Math.min(posicao, restantes.length));
+    }
+
+    await loadRankingDetails(activeRankingId);
+    showStatusMessage("Posição apagada", "success");
+  } catch (e) {
+    console.error("Erro ao apagar posição:", e);
+    showStatusMessage("Falha ao apagar a posição", "error");
   }
 }
 

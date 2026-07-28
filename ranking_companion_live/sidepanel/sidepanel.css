@@ -640,6 +640,25 @@ input.input-readonly {
   flex-direction: column;
   gap: 2px;
 }
+/* Posição sem vídeo: apagada e tracejada para não parecer que vai virar vídeo.
+   É o estado normal da última posição enquanto você ainda não escolheu o
+   trecho dela. */
+.position-card.pos-empty {
+  opacity: 0.5;
+  border-style: dashed;
+}
+
+/* Lixeira de cada posição: discreta até passar o mouse pelo card, para não
+   competir visualmente com o título nem convidar ao clique acidental. */
+.btn-del-pos {
+  flex-shrink: 0;
+  opacity: 0.35;
+  font-size: 13px;
+  transition: opacity 0.15s;
+}
+.position-card:hover .btn-del-pos {
+  opacity: 1;
+}
 .position-title {
   font-size: 12px;
   font-weight: 600;

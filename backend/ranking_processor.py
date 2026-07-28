@@ -946,32 +946,46 @@ def montar_ranking(ranking: dict, emit) -> str | None:
     if not itens:
         return None
 
-    # Ordena por posição final respeitando a ordem.
-    # Montagem não ranqueia: os cortes saem sempre na ordem em que estão na lista.
     ordem = ranking.get("ordem", "decrescente")
     e_montagem = ranking.get("tipo") == "montagem"
+    rotulo_tipo = "MONTAGEM" if e_montagem else "RANKING"
+
+    # O fluxo do Enter SEMPRE deixa item vazio sobrando no fim: ao nomear o
+    # último item real, a extensão já cria o próximo, que fica esperando link.
+    # Isso é artefato mecânico do atalho, não erro de curadoria — nos dois tipos
+    # descarta calado. Sem isso montar_item devolveria None e derrubaria o vídeo
+    # inteiro com "falha ao montar item (link inválido?)".
+    itens = sorted(itens, key=lambda x: x.get("posicao", 0))
+    while itens and not (itens[-1].get("link") or "").strip():
+        sobra = itens.pop()
+        print(f"[{rotulo_tipo}] Item vazio do fim descartado: #{sobra.get('posicao')}")
+
+    # Buraco no MEIO é outra história. Na montagem a curadoria é livre, então
+    # pula. No ranking continua sendo erro alto: pular furaria a numeração e o
+    # vídeo iria de "4." para "2." sem avisar ninguém.
+    if e_montagem:
+        vazios = [it for it in itens if not (it.get("link") or "").strip()]
+        if vazios:
+            itens = [it for it in itens if (it.get("link") or "").strip()]
+            print(f"[MONTAGEM] Pulando {len(vazios)} corte(s) sem link: "
+                  f"{[it.get('posicao') for it in vazios]}")
+
+    if not itens:
+        print(f"[{rotulo_tipo}] ❌ Nenhum item com link — nada para emendar.")
+        return None
+
+    # A lista lateral lê ranking["itens"]. Sem trocar aqui, ela desenharia o
+    # item que acabamos de descartar como uma linha numerada sem clipe.
+    # montar_ranking só lê `ranking`, nunca escreve, então a cópia rasa é segura.
+    ranking = dict(ranking, itens=itens)
+
+    # Ordena por posição final respeitando a ordem.
+    # Montagem não ranqueia: os cortes saem sempre na ordem em que estão na lista.
     itens_ordenados = sorted(
         itens, key=lambda x: x.get("posicao", 0),
         reverse=(ordem == "decrescente" and not e_montagem),
     )
 
-    # Na montagem o corte vazio do fim é normal, não erro: ao nomear o último
-    # corte real o Enter já cria o próximo, que fica esperando link. Sem pular
-    # esses, montar_item devolveria None e derrubaria a montagem inteira com
-    # "falha ao montar item (link inválido?)".
-    # No ranking a posição vazia continua sendo erro do usuário (as N posições
-    # existem justamente para serem preenchidas), então lá segue falhando alto.
-    if e_montagem:
-        vazios = [it for it in itens_ordenados if not (it.get("link") or "").strip()]
-        if vazios:
-            itens_ordenados = [it for it in itens_ordenados if (it.get("link") or "").strip()]
-            print(f"[MONTAGEM] Pulando {len(vazios)} corte(s) sem link: "
-                  f"{[it.get('posicao') for it in vazios]}")
-        if not itens_ordenados:
-            print("[MONTAGEM] ❌ Nenhum corte com link — nada para emendar.")
-            return None
-
-    rotulo_tipo = "MONTAGEM" if e_montagem else "RANKING"
     print("\n" + "="*80)
     print(f"[PROCESSADOR] 🚀 INICIANDO {rotulo_tipo}: '{ranking.get('titulo_geral')}'")
     if e_montagem:
