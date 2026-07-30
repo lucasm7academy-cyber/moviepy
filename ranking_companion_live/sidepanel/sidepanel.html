@@ -196,6 +196,16 @@
                 </select>
               </div>
 
+              <!-- Fora do globalTrilhaModoContainer de propósito: remover a
+                   música dos trechos faz sentido inclusive sem trilha própria,
+                   que é justamente quando o áudio original vai puro pro vídeo. -->
+              <div class="field">
+                <label class="checkbox-container" title="Separa a voz dos trechos e joga a música original fora, para não tomar claim de copyright. Só a voz sobra — torcida, apito e ambiência vão junto com a música. Custa ~3s de GPU por corte." style="display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; user-select: none;">
+                  <input type="checkbox" id="globalLimparAudioCheckbox" />
+                  <span>🎤 Só a voz (remover música dos trechos)</span>
+                </label>
+              </div>
+
               <!-- Global Transitions Configurations -->
               <div class="field-row" style="margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; display: none !important;">
                 <div class="field">

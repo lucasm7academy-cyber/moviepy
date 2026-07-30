@@ -62,7 +62,30 @@ const globalTransicaoTipoSelect = document.getElementById("globalTransicaoTipoSe
 const globalTransicaoSfxSelect = document.getElementById("globalTransicaoSfxSelect");
 const globalTrilhaFundoSelect = document.getElementById("globalTrilhaFundoSelect");
 const globalTrilhaModoSelect = document.getElementById("globalTrilhaModoSelect");
+const globalLimparAudioCheckbox = document.getElementById("globalLimparAudioCheckbox");
 const globalTrilhaModoContainer = document.getElementById("globalTrilhaModoContainer");
+
+// Reflete no checkbox de "so a voz" o estado do ranking.
+//
+// Espelha a regra do backend (ranking_processor.montar_item): no ranking o mute
+// do trecho depende SO de trilha_modo, sem olhar trilha_fundo — diferente do
+// pipeline de video, onde os dois contam. No modo 100_musica o audio do trecho
+// ja entra em 0.0, entao limpar seria GPU jogada fora e o backend nem chama.
+//
+// O `checked` mostra o valor GUARDADO mesmo quando desabilitado, de proposito:
+// zerar visualmente daria a impressao de que a preferencia foi perdida.
+function sincronizarLimparAudio(ranking) {
+  if (!globalLimparAudioCheckbox) return;
+  const modo = ranking?.trilha_modo || TRILHA_MODO_PRESET;
+  const audioUsado = modo !== "100_musica";
+  globalLimparAudioCheckbox.checked = !!ranking?.limpar_audio;
+  globalLimparAudioCheckbox.disabled = !audioUsado;
+  const label = globalLimparAudioCheckbox.closest("label");
+  if (label) {
+    label.style.opacity = audioUsado ? "1" : "0.4";
+    label.style.cursor = audioUsado ? "pointer" : "not-allowed";
+  }
+}
 
 const activeMediaSection = document.getElementById("activeMediaSection");
 const noVideoMsg = document.getElementById("noVideoMsg");
@@ -404,6 +427,31 @@ function setupEventListeners() {
     } catch (err) {
       console.error("Erro ao salvar modo da trilha sonora:", err);
       showStatusMessage("Erro ao salvar modo da trilha", "error");
+    }
+    // O modo decide se o checkbox de limpeza faz sentido, entao re-sincroniza.
+    sincronizarLimparAudio(activeRankingData);
+  });
+
+  // Change "so a voz" (remove a musica com copyright dos trechos)
+  globalLimparAudioCheckbox.addEventListener("change", async (e) => {
+    if (!activeRankingId) return;
+    const val = e.target.checked;
+    try {
+      const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limpar_audio: val })
+      });
+      if (res.ok) {
+        activeRankingData.limpar_audio = val;
+        showStatusMessage(
+          val ? "Só a voz: música dos trechos será removida" : "Limpeza de áudio desligada",
+          "success"
+        );
+      }
+    } catch (err) {
+      console.error("Erro ao salvar limpeza de audio:", err);
+      showStatusMessage("Erro ao salvar limpeza de áudio", "error");
     }
   });
 
@@ -960,6 +1008,7 @@ async function loadMusic() {
         } else {
           globalTrilhaModoContainer.style.display = "none";
         }
+        sincronizarLimparAudio(activeRankingData);
       }
     }
   } catch (e) {
@@ -1157,6 +1206,7 @@ async function loadRankingDetails(rid) {
       } else {
         globalTrilhaModoContainer.style.display = "none";
       }
+      sincronizarLimparAudio(ranking);
     }
 
     if (!activePositionEditing || !ranking.itens.some(it => it.posicao === activePositionEditing)) {
