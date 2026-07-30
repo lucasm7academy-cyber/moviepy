@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from video_processor import _filtro_trilha
+from video_processor import _audio_do_clipe_e_usado, _filtro_trilha
 from config import TRILHA_VOL_DUCK
 
 FALHAS = []
@@ -68,6 +68,36 @@ checa("nao vaza rotulo intermediario", g.count("[final_a]") == 1)
 print("modos existentes seguem sem sidechain:")
 checa("100_musica sem sidechain", "sidechaincompress" not in _filtro_trilha("100_musica"))
 checa("50_50 sem sidechain", "sidechaincompress" not in _filtro_trilha("50_50"))
+
+# ── _audio_do_clipe_e_usado: quem decide se vale gastar GPU limpando ────────
+#
+# Espelha a regra da composicao (`vol_orig = 0.0` so quando ha trilha E o modo
+# e 100_musica). Se esta funcao errar para o lado do False, o item passa sem
+# limpeza e a musica com copyright vai para o video calada — o pior dos dois
+# erros, porque o usuario confia no botao. Por isso o caso "sem trilha" esta
+# travado aqui: o default de musica_modo e 100_musica, o que faz "sem musica"
+# parecer que muta o clipe quando na verdade ele entra a 100%.
+print("_audio_do_clipe_e_usado — descarta o audio do clipe:")
+checa("trilha + 100_musica: nao usa o audio",
+      _audio_do_clipe_e_usado({"musica_fundo": "x.mp3", "musica_modo": "100_musica"}) is False)
+
+print("_audio_do_clipe_e_usado — usa o audio do clipe:")
+checa("trilha + ducking",
+      _audio_do_clipe_e_usado({"musica_fundo": "x.mp3", "musica_modo": "ducking"}) is True)
+checa("trilha + 50_50",
+      _audio_do_clipe_e_usado({"musica_fundo": "x.mp3", "musica_modo": "50_50"}) is True)
+checa("sem trilha (musica_fundo='none') apesar do modo 100_musica",
+      _audio_do_clipe_e_usado({"musica_fundo": "none", "musica_modo": "100_musica"}) is True,
+      "(sem trilha o clipe entra a 100% — o modo nao e nem consultado na composicao)")
+checa("item sem as chaves nenhuma", _audio_do_clipe_e_usado({}) is True)
+checa("musica_fundo vazia conta como sem trilha",
+      _audio_do_clipe_e_usado({"musica_fundo": "", "musica_modo": "100_musica"}) is True)
+checa("musica_modo None conta como audio usado",
+      _audio_do_clipe_e_usado({"musica_fundo": "x.mp3", "musica_modo": None}) is True,
+      "(a composicao faz .get('musica_modo','100_musica'): com a chave presente "
+      "valendo None o .get devolve None, NAO o default, entao vol_orig=1.0 e o "
+      "clipe entra a 100%. Tratar None como 100_musica aqui pularia a limpeza "
+      "de um item que usa o audio — musica com copyright passando calada.)")
 
 print()
 if FALHAS:

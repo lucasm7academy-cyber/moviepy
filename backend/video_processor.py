@@ -16,6 +16,7 @@ from moviepy import (
 from proglog import ProgressBarLogger
 import yt_dlp
 
+from audio_cleaner import caminho_cache, limpar_audio_do_video
 from narration import PIPER_AVAILABLE, gerar_wav, get_audio_duration
 import subtitles
 
@@ -1626,6 +1627,29 @@ def _adicionar_hook(
             except OSError: pass
 
 
+def _audio_do_clipe_e_usado(item: dict) -> bool:
+    """
+    O audio original do clipe chega no video final?
+
+    Nao chega num caso so: trilha propria selecionada E modo 100_musica, que
+    muta o clipe (`vol_orig = 0.0` na composicao). Em todos os outros — sem
+    trilha nenhuma, ducking, 50_50 — o clipe entra a 100%, e e exatamente ai
+    que a musica com copyright dele vai para o video.
+
+    Serve para nao gastar GPU limpando audio que seria descartado de todo jeito.
+
+    ESPELHA a composicao e tem que continuar espelhando: o `.get` com default
+    abaixo e igual ao de la, inclusive no caso chato de `musica_modo` existir
+    valendo None (o .get devolve None, nao o default, e o clipe acaba usado).
+    Errar para o lado de "nao usa" e o erro grave: o item passaria sem limpeza
+    e a musica iria para o video parecendo limpa.
+    """
+    musica = item.get("musica_fundo")
+    tem_trilha = bool(musica) and musica != "none"
+    modo = item.get("musica_modo", "100_musica")
+    return not (tem_trilha and modo == "100_musica")
+
+
 def _filtro_trilha(modo: str) -> str:
     """
     Monta o -filter_complex da trilha de fundo para o modo dado.
@@ -1867,6 +1891,28 @@ async def processar_video(item: dict, clip_index: int, emit) -> str | None:
             else:
                 err_cut = r_cut.stderr.decode("utf-8", errors="replace")[-300:]
                 print(f"[DEBUG] Crop failed: {err_cut}")
+
+        # ── Limpeza de audio: tira a musica com copyright do clipe ──────────
+        # Roda DEPOIS do trim de proposito: aqui video_path ja e so o trecho
+        # que vai ser usado, entao o modelo processa 12s em vez do video
+        # inteiro baixado.
+        if item.get("limpar_audio") and _audio_do_clipe_e_usado(item):
+            await cb("status", "limpando_audio")
+            cache_voz = caminho_cache(
+                os.path.dirname(video_path), vid_id, inicio_s, fim_s
+            )
+            ok_limpo = await asyncio.to_thread(
+                limpar_audio_do_video, video_path, cache_voz
+            )
+            if not ok_limpo:
+                # Abortar e proposital. Seguir com o audio original entregaria
+                # um video com a musica protegida parecendo limpo — o usuario
+                # publicaria e tomaria o claim exatamente por confiar no botao.
+                raise RuntimeError(
+                    "A limpeza de áudio falhou, então o vídeo não foi gerado "
+                    "(seguir com o áudio original deixaria a música com "
+                    "copyright no vídeo). Tente gerar de novo."
+                )
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)
         # Nomear o arquivo com o título do vídeo de forma limpa/segura
