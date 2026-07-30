@@ -200,10 +200,23 @@
                    música dos trechos faz sentido inclusive sem trilha própria,
                    que é justamente quando o áudio original vai puro pro vídeo. -->
               <div class="field">
-                <label class="checkbox-container" title="Separa a voz dos trechos e joga a música original fora, para não tomar claim de copyright. Só a voz sobra — torcida, apito e ambiência vão junto com a música. Custa ~3s de GPU por corte." style="display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; user-select: none;">
+                <label class="checkbox-container" title="Separa o áudio dos trechos em voz e sons, e descarta um dos lados. Custa ~4,5s de GPU por corte, uma vez só." style="display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; user-select: none;">
                   <input type="checkbox" id="globalLimparAudioCheckbox" />
-                  <span>🎤 Só a voz (remover música dos trechos)</span>
+                  <span>🎧 Separar áudio dos trechos</span>
                 </label>
+              </div>
+
+              <div id="globalLimparAudioModoContainer" class="field" style="display: none;">
+                <label for="globalLimparAudioModoSelect" class="field-label">O que manter</label>
+                <select id="globalLimparAudioModoSelect" class="select-field">
+                  <option value="voz">🎤 Só a voz (joga a música fora)</option>
+                  <option value="sons">🔊 Só os sons (joga a voz fora)</option>
+                </select>
+                <!-- O aviso e mostrado/escondido por sincronizarLimparAudio: no modo
+                     sons a musica com copyright FICA, e o usuario precisa saber. -->
+                <p id="globalLimparAudioAviso" style="display: none; margin: 4px 0 0; font-size: 10px; line-height: 1.35; color: var(--muted, #999);">
+                  Este modo mantém a música original — inclusive com copyright. Não protege de claim.
+                </p>
               </div>
 
               <!-- Global Transitions Configurations -->

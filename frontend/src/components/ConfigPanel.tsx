@@ -41,7 +41,7 @@ const ESTILOS_LEGENDA: { key: string; label: string; desc: string }[] = [
 interface Props {
   video:    VideoItem | null
   overlays: OverlayInfo[]
-  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'limpar_audio' | 'voice'>>) => void
+  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'limpar_audio' | 'limpar_audio_modo' | 'voice'>>) => void
   onRandomTitle: () => void
   onRandomHook?: () => void
   onOverlaysChanged?: () => void
@@ -861,20 +861,52 @@ export default function ConfigPanel({
             }`}
             title={
               audioDoClipeUsado
-                ? 'Separa a voz do clipe e joga a música original fora, para não tomar '
-                  + 'claim de copyright. Só a voz sobra — torcida, apito e ambiência vão '
-                  + 'junto com a música (não há como separar as duas). Custa ~3s de GPU '
-                  + 'por corte, e o ducking fica mais preciso com a voz limpa.'
-                : 'O modo 100% Música já muta o áudio do clipe, então não há música '
-                  + 'nenhuma dele no vídeo final — limpar aqui só gastaria GPU.'
+                ? 'Separa o áudio do clipe em voz e sons, e descarta um dos lados — '
+                  + 'escolha qual abaixo. Custa ~4,5s de GPU por corte, uma vez só '
+                  + '(re-render reusa).'
+                : 'O modo 100% Música já muta o áudio do clipe, então não há áudio '
+                  + 'nenhum dele no vídeo final — separar aqui só gastaria GPU.'
             }
           >
             <Mic2 size={12} />
-            <span>Só a voz (remover música do clipe)</span>
+            <span>Separar áudio do clipe</span>
             <span className="ml-auto text-[9px] uppercase tracking-wide">
               {!audioDoClipeUsado ? '—' : video.limpar_audio ? 'ON' : 'OFF'}
             </span>
           </button>
+
+          {audioDoClipeUsado && video.limpar_audio && (
+            <div className="flex flex-col gap-1 pt-0.5">
+              <button
+                onClick={() => onChange({ limpar_audio_modo: 'voz' })}
+                className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
+                  (video.limpar_audio_modo ?? 'voz') === 'voz'
+                    ? 'bg-accent/20 border-accent text-accent font-semibold'
+                    : 'bg-card2 border-border text-muted hover:text-white'
+                }`}
+                title="Fica só a voz do clipe; a música original vai fora. É este modo que resolve copyright. Torcida, apito e ambiência vão junto com a música — não há como separar as duas."
+              >
+                🎤 Só a voz (joga a música fora)
+              </button>
+              <button
+                onClick={() => onChange({ limpar_audio_modo: 'sons' })}
+                className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
+                  video.limpar_audio_modo === 'sons'
+                    ? 'bg-accent/20 border-accent text-accent font-semibold'
+                    : 'bg-card2 border-border text-muted hover:text-white'
+                }`}
+                title="Fica só a música e os efeitos do clipe; a voz e o canto vão fora. Serve para tirar narração/comentarista e colocar sua própria voz. ATENÇÃO: este modo MANTÉM a música original, inclusive com copyright — não protege de claim."
+              >
+                🔊 Só os sons (joga a voz fora)
+              </button>
+              {video.limpar_audio_modo === 'sons' && (
+                <p className="text-[9px] leading-snug text-muted/80 px-0.5">
+                  Este modo mantém a música original — inclusive com copyright.
+                  Não protege de claim.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

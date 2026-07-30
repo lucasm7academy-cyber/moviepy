@@ -51,8 +51,10 @@ export interface VideoItem {
   hook_som_saida?:   string
   musica_fundo?: string
   musica_modo?:  string
-  /** Se true, separa a voz do clipe e descarta a música de fundo (copyright). */
+  /** Se true, separa o áudio do clipe e descarta um dos lados. */
   limpar_audio?: boolean
+  /** 'voz' descarta a música (copyright); 'sons' descarta a voz e o canto. */
+  limpar_audio_modo?: string
   status:     string
   processado: boolean
   output_path?: string
@@ -265,8 +267,10 @@ export interface Ranking {
   transicao_sfx:  string
   trilha_fundo:   string | null
   trilha_modo:    string   // '50_50' | 'ambiente'
-  /** Se true, separa a voz dos trechos e descarta a música de fundo (copyright). */
+  /** Se true, separa o áudio dos trechos e descarta um dos lados. */
   limpar_audio?:  boolean
+  /** 'voz' descarta a música (copyright); 'sons' descarta a voz e o canto. */
+  limpar_audio_modo?: string
   hook:           RankingHook | null
   outro:          RankingOutro | null
   legenda:        RankingLegenda | null
@@ -308,7 +312,7 @@ export const api = {
   getVideos:   ()                           => req<VideoItem[]>('GET',  '/api/videos'),
   addVideo:    (url: string, title?: string)=> req<{idx:number;video:VideoItem}>('POST', '/api/videos', { url, title }),
   deleteVideo: (idx: number)               => req<unknown>('DELETE', `/api/videos/${idx}`),
-  updateVideo: (idx: number, patch: Partial<Pick<VideoItem,'title'|'video_y'|'overlay'|'font'|'title_y'|'filtro'|'cor_titulo'|'titulo_borda'|'tarja'|'narrar_titulo'|'travar_inicio'|'narrations'|'gerar_legenda'|'estilo_legenda'|'voice'|'hook_ativo'|'hook_tipo'|'hook_texto'|'hook_som_entrada'|'hook_som_saida'|'musica_fundo'|'musica_modo'|'limpar_audio'>>) =>
+  updateVideo: (idx: number, patch: Partial<Pick<VideoItem,'title'|'video_y'|'overlay'|'font'|'title_y'|'filtro'|'cor_titulo'|'titulo_borda'|'tarja'|'narrar_titulo'|'travar_inicio'|'narrations'|'gerar_legenda'|'estilo_legenda'|'voice'|'hook_ativo'|'hook_tipo'|'hook_texto'|'hook_som_entrada'|'hook_som_saida'|'musica_fundo'|'musica_modo'|'limpar_audio'|'limpar_audio_modo'>>) =>
                                               req<VideoItem>('PATCH', `/api/videos/${idx}`, patch),
   frameUrl:    (url: string) => `/api/frame?url=${encodeURIComponent(url)}`,
   search:      (tema: string, quantidade: number) =>

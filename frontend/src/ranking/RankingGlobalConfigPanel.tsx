@@ -284,7 +284,10 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
           <div className="space-y-1.5 bg-card/40 p-2 rounded-md border border-border/60">
             <select
               value={ranking.trilha_fundo ?? 'none'}
-              onChange={e => handleChange({ trilha_fundo: e.target.value === 'none' ? null : e.target.value })}
+              /* Manda a string 'none', nao null: editar_ranking ignora null
+                 (`if req[c] is not None`), entao mandar null nunca salvava a
+                 escolha — a trilha anterior ficava. */
+              onChange={e => handleChange({ trilha_fundo: e.target.value })}
               className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
             >
               <option value="none">🔇 Sem música de fundo</option>
@@ -346,20 +349,52 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               }`}
               title={
                 audioDoClipeUsado
-                  ? 'Separa a voz dos trechos e joga a música original fora, para não '
-                    + 'tomar claim de copyright. Só a voz sobra — torcida, apito e '
-                    + 'ambiência vão junto com a música (não há como separar as duas). '
-                    + 'Custa ~3s de GPU por corte, e o ducking fica mais preciso.'
-                  : 'O modo 100% Música já muta o áudio dos trechos, então não há música '
-                    + 'nenhuma deles no vídeo final — limpar aqui só gastaria GPU.'
+                  ? 'Separa o áudio dos trechos em voz e sons, e descarta um dos lados '
+                    + '— escolha qual abaixo. Custa ~4,5s de GPU por corte, uma vez só '
+                    + '(re-render reusa).'
+                  : 'O modo 100% Música já muta o áudio dos trechos, então não há áudio '
+                    + 'nenhum deles no vídeo final — separar aqui só gastaria GPU.'
               }
             >
               <Mic2 size={12} />
-              <span>Só a voz (remover música dos trechos)</span>
+              <span>Separar áudio dos trechos</span>
               <span className="ml-auto text-[9px] uppercase tracking-wide">
                 {!audioDoClipeUsado ? '—' : ranking.limpar_audio ? 'ON' : 'OFF'}
               </span>
             </button>
+
+            {audioDoClipeUsado && ranking.limpar_audio && (
+              <div className="flex flex-col gap-1 pt-0.5">
+                <button
+                  onClick={() => handleChange({ limpar_audio_modo: 'voz' })}
+                  className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
+                    (ranking.limpar_audio_modo ?? 'voz') === 'voz'
+                      ? 'bg-accent/20 border-accent text-accent font-semibold'
+                      : 'bg-card2 border-border text-muted hover:text-white'
+                  }`}
+                  title="Fica só a voz dos trechos; a música original vai fora. É este modo que resolve copyright. Torcida, apito e ambiência vão junto com a música — não há como separar as duas."
+                >
+                  🎤 Só a voz (joga a música fora)
+                </button>
+                <button
+                  onClick={() => handleChange({ limpar_audio_modo: 'sons' })}
+                  className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
+                    ranking.limpar_audio_modo === 'sons'
+                      ? 'bg-accent/20 border-accent text-accent font-semibold'
+                      : 'bg-card2 border-border text-muted hover:text-white'
+                  }`}
+                  title="Fica só a música e os efeitos dos trechos; a voz e o canto vão fora. Serve para tirar narração/comentarista e colocar sua própria voz. ATENÇÃO: este modo MANTÉM a música original, inclusive com copyright — não protege de claim."
+                >
+                  🔊 Só os sons (joga a voz fora)
+                </button>
+                {ranking.limpar_audio_modo === 'sons' && (
+                  <p className="text-[9px] leading-snug text-muted/80 px-0.5">
+                    Este modo mantém a música original — inclusive com copyright.
+                    Não protege de claim.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

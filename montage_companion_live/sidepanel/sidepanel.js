@@ -341,7 +341,11 @@ function setupEventListeners() {
   // Change global background music select
   globalTrilhaFundoSelect.addEventListener("change", async (e) => {
     if (!activeRankingId) return;
-    const musicVal = e.target.value === "none" ? null : e.target.value;
+    // Manda a STRING "none", nao null. Duas razoes: editar_ranking ignora null
+    // (`if req[c] is not None`), entao a escolha nunca salvava e a trilha
+    // sorteada ficava; e o preset automatico trata null como "nunca escolheu" e
+    // sorteia outra no sync seguinte. Com "none" a escolha e explicita e gruda.
+    const musicVal = e.target.value;
     try {
       const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
         method: "PATCH",
@@ -350,8 +354,11 @@ function setupEventListeners() {
       });
       if (res.ok) {
         activeRankingData.trilha_fundo = musicVal;
-        showStatusMessage("Música de fundo atualizada!", "success");
-        if (musicVal) {
+        showStatusMessage(
+          musicVal === "none" ? "Sem música de fundo" : "Música de fundo atualizada!",
+          "success"
+        );
+        if (musicVal && musicVal !== "none") {
           globalTrilhaModoContainer.style.display = "block";
           globalTrilhaModoSelect.value = activeRankingData.trilha_modo || TRILHA_MODO_PRESET;
         } else {
@@ -1071,7 +1078,12 @@ async function loadRankingDetails(rid) {
       // de "não dá para editar" logo depois de mandar processar, sem ter
       // editado nada. Projeto travado só é lido.
       const travado = ["na_fila", "processando", "enviando_drive"].includes(ranking.status);
-      if (!travado && (!ranking.trilha_fundo || ranking.trilha_fundo === "none")) {
+      // `== null` (null ou undefined) = NUNCA escolheu, e ai o preset pode agir.
+      // A string "none" e escolha explicita do usuario e tem que ser respeitada.
+      // Antes esta condicao tratava "none" como vazio: escolher "Sem musica de
+      // fundo" era desfeito no sync seguinte por uma trilha sorteada, e nao havia
+      // como renderizar uma montagem sem musica.
+      if (!travado && ranking.trilha_fundo == null) {
         if (availableMusicList && availableMusicList.length > 0) {
           const randomIndex = Math.floor(Math.random() * availableMusicList.length);
           const randomMusic = availableMusicList[randomIndex].file;

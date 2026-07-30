@@ -63,6 +63,9 @@ const globalTransicaoSfxSelect = document.getElementById("globalTransicaoSfxSele
 const globalTrilhaFundoSelect = document.getElementById("globalTrilhaFundoSelect");
 const globalTrilhaModoSelect = document.getElementById("globalTrilhaModoSelect");
 const globalLimparAudioCheckbox = document.getElementById("globalLimparAudioCheckbox");
+const globalLimparAudioModoContainer = document.getElementById("globalLimparAudioModoContainer");
+const globalLimparAudioModoSelect = document.getElementById("globalLimparAudioModoSelect");
+const globalLimparAudioAviso = document.getElementById("globalLimparAudioAviso");
 const globalTrilhaModoContainer = document.getElementById("globalTrilhaModoContainer");
 
 // Reflete no checkbox de "so a voz" o estado do ranking.
@@ -78,12 +81,26 @@ function sincronizarLimparAudio(ranking) {
   if (!globalLimparAudioCheckbox) return;
   const modo = ranking?.trilha_modo || TRILHA_MODO_PRESET;
   const audioUsado = modo !== "100_musica";
-  globalLimparAudioCheckbox.checked = !!ranking?.limpar_audio;
+  const ligado = !!ranking?.limpar_audio;
+  globalLimparAudioCheckbox.checked = ligado;
   globalLimparAudioCheckbox.disabled = !audioUsado;
   const label = globalLimparAudioCheckbox.closest("label");
   if (label) {
     label.style.opacity = audioUsado ? "1" : "0.4";
     label.style.cursor = audioUsado ? "pointer" : "not-allowed";
+  }
+
+  // O seletor de modo so faz sentido com a separacao ligada.
+  const modoLimpeza = ranking?.limpar_audio_modo || "voz";
+  if (globalLimparAudioModoSelect) globalLimparAudioModoSelect.value = modoLimpeza;
+  if (globalLimparAudioModoContainer) {
+    globalLimparAudioModoContainer.style.display =
+      (audioUsado && ligado) ? "block" : "none";
+  }
+  // No modo sons a musica com copyright FICA — o oposto do que o recurso
+  // resolve. O aviso nao e decorativo, e o unico lugar onde isso aparece.
+  if (globalLimparAudioAviso) {
+    globalLimparAudioAviso.style.display = modoLimpeza === "sons" ? "block" : "none";
   }
 }
 
@@ -387,7 +404,11 @@ function setupEventListeners() {
   // Change global background music select
   globalTrilhaFundoSelect.addEventListener("change", async (e) => {
     if (!activeRankingId) return;
-    const musicVal = e.target.value === "none" ? null : e.target.value;
+    // Manda a STRING "none", nao null. Duas razoes: editar_ranking ignora null
+    // (`if req[c] is not None`), entao a escolha nunca salvava e a trilha
+    // sorteada ficava; e o preset automatico trata null como "nunca escolheu" e
+    // sorteia outra no sync seguinte. Com "none" a escolha e explicita e gruda.
+    const musicVal = e.target.value;
     try {
       const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
         method: "PATCH",
@@ -396,8 +417,11 @@ function setupEventListeners() {
       });
       if (res.ok) {
         activeRankingData.trilha_fundo = musicVal;
-        showStatusMessage("Música de fundo atualizada!", "success");
-        if (musicVal) {
+        showStatusMessage(
+          musicVal === "none" ? "Sem música de fundo" : "Música de fundo atualizada!",
+          "success"
+        );
+        if (musicVal && musicVal !== "none") {
           globalTrilhaModoContainer.style.display = "block";
           globalTrilhaModoSelect.value = activeRankingData.trilha_modo || TRILHA_MODO_PRESET;
         } else {
@@ -445,7 +469,7 @@ function setupEventListeners() {
       if (res.ok) {
         activeRankingData.limpar_audio = val;
         showStatusMessage(
-          val ? "Só a voz: música dos trechos será removida" : "Limpeza de áudio desligada",
+          val ? "Separação de áudio ligada" : "Separação de áudio desligada",
           "success"
         );
       }
@@ -453,6 +477,33 @@ function setupEventListeners() {
       console.error("Erro ao salvar limpeza de audio:", err);
       showStatusMessage("Erro ao salvar limpeza de áudio", "error");
     }
+    sincronizarLimparAudio(activeRankingData);
+  });
+
+  // Change o que manter na separacao: "voz" (tira a musica) ou "sons" (tira a voz)
+  globalLimparAudioModoSelect.addEventListener("change", async (e) => {
+    if (!activeRankingId) return;
+    const val = e.target.value;
+    try {
+      const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limpar_audio_modo: val })
+      });
+      if (res.ok) {
+        activeRankingData.limpar_audio_modo = val;
+        showStatusMessage(
+          val === "voz"
+            ? "Vai ficar só a voz — música do clipe removida"
+            : "Vai ficar só os sons — voz do clipe removida (música fica!)",
+          "success"
+        );
+      }
+    } catch (err) {
+      console.error("Erro ao salvar modo da separacao de audio:", err);
+      showStatusMessage("Erro ao salvar modo da separação", "error");
+    }
+    sincronizarLimparAudio(activeRankingData);
   });
 
   // Sync Height Slider for Global Title
@@ -1184,7 +1235,12 @@ async function loadRankingDetails(rid) {
       // de "não dá para editar" logo depois de mandar processar, sem ter
       // editado nada. Projeto travado só é lido.
       const travado = ["na_fila", "processando", "enviando_drive"].includes(ranking.status);
-      if (!travado && (!ranking.trilha_fundo || ranking.trilha_fundo === "none")) {
+      // `== null` (null ou undefined) = NUNCA escolheu, e ai o preset pode agir.
+      // A string "none" e escolha explicita do usuario e tem que ser respeitada.
+      // Antes esta condicao tratava "none" como vazio: escolher "Sem musica de
+      // fundo" era desfeito no sync seguinte por uma trilha sorteada, e nao havia
+      // como renderizar um ranking sem musica.
+      if (!travado && ranking.trilha_fundo == null) {
         if (availableMusicList && availableMusicList.length > 0) {
           const randomIndex = Math.floor(Math.random() * availableMusicList.length);
           const randomMusic = availableMusicList[randomIndex].file;
