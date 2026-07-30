@@ -9,3 +9,12 @@ aiofiles==23.2.1
 google-auth
 google-auth-oauthlib
 google-api-python-client
+
+# Limpeza de audio (audio_cleaner.py): separacao voz/instrumental na GPU.
+# O torch tem que vir do indice da NVIDIA — o do PyPI e build de CPU, e em CPU
+# a separacao passa de ~5s para ~1-2min por corte, o que inviabiliza o recurso.
+# torchaudio NAO entra: demucs.api usa sphn para I/O e nao importa torchaudio
+# (so os modulos de treino importam, e nao rodamos treino).
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0+cu124
+demucs==4.1.0

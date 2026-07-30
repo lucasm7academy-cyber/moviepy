@@ -1,0 +1,194 @@
+"""
+Teste comportamental de audio_cleaner.separar_voz: mede se a musica sai de
+verdade e se a voz sobrevive.
+
+POR QUE FALA REAL (Piper) E NAO UM TOM, como nos outros testes de audio:
+os testes de trilha usam dois tons puros em frequencias distintas porque so
+precisam medir volume. Aqui nao da: o Demucs decide o que e voz e o que e
+instrumento pelo TIMBRE. Um seno de 1000 Hz nao tem nada de voz, entao o
+modelo joga ele no instrumental junto com a "musica" — o teste falharia
+apontando um bug que nao existe. Fala real e a unica entrada que faz o modelo
+se comportar como se comporta em producao.
+
+A "musica" continua sendo um tom, mas em 6000 Hz: fora da banda da fala, da
+para medir isolada por bandpass sem contaminar a medicao da voz.
+
+  voz    = Piper pt_BR-faber-medium (fala real, banda ~300-3000 Hz)
+  musica = 6000 Hz continuo
+
+DURACAO E CRITERIO, NAO DETALHE: o audio limpo e remuxado no lugar do
+original com -c:v copy. Se o modelo devolver duracao diferente da entrada, o
+video dessincroniza da voz — e um bug silencioso, que ninguem ve em teste de
+volume. Por isso a duracao esta travada aqui.
+
+Rodar:  backend/venv/Scripts/python.exe backend/test_audio_cleaner.py
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from audio_cleaner import separar_voz
+from narration import PIPER_AVAILABLE, gerar_wav_titulo
+
+FFMPEG = r"C:/Users/78787/Documents/ffmpeg/bin/ffmpeg"
+FFPROBE = r"C:/Users/78787/Documents/ffmpeg/bin/ffprobe"
+
+FREQ_MUSICA = 6000
+FREQ_VOZ = 1000
+
+# Nivel da fala em -16 dB (mesma faixa realista usada em
+# test_trilha_ducking_audio) e musica audivel por baixo, em -20 dB. Nao uso
+# escala cheia: clipe real nunca vem assim, e o modelo se comporta diferente
+# com material clipado.
+NIVEL_VOZ = 0.15
+NIVEL_MUSICA = 0.10
+
+# A musica tem que cair de forma inequivoca. 15 dB e uma queda que ja nao
+# sobra nada audivel por baixo da fala; se cair menos que isso, o stem
+# instrumental nao esta sendo descartado de verdade.
+QUEDA_MUSICA_MIN_DB = 15.0
+
+# A voz nao pode ser sacrificada junto. O modelo sempre come um pouco, e o
+# reencode AAC mede alguns decimos — 6 dB e o limite onde ainda soa igual.
+#
+# CONTROLE NEGATIVO (rodado em 2026-07-29, RTX 3060 Ti): este limite de 6 dB
+# nao e frouxo por acidente, ele distingue os dois casos de verdade. Medido na
+# mesma mistura: o stem `vocals` perde 0.00 dB na banda de voz, e o
+# instrumental (other+drums+bass) perde 25.40 dB — silencio digital. Ou seja,
+# se o codigo pegasse o stem errado o check acusaria com folga de 19 dB. Sem
+# esse controle o "ok" aqui nao provaria nada.
+PERDA_VOZ_MAX_DB = 6.0
+
+# Dessincronia: 50 ms ja e perceptivel em labial. Tolerancia de 1 frame a 30fps.
+TOLERANCIA_DUR_S = 0.033
+
+FALHAS = []
+
+
+def checa(nome, condicao, detalhe=""):
+    if condicao:
+        print(f"  ok    {nome}")
+    else:
+        print(f"  FALHA {nome} {detalhe}")
+        FALHAS.append(nome)
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0:
+        print(r.stderr.decode("utf-8", errors="replace")[-800:])
+        raise SystemExit(f"ffmpeg falhou: {' '.join(cmd[:6])}...")
+
+
+def medir(path, freq):
+    """mean_volume em dB da banda `freq` no arquivo inteiro."""
+    r = subprocess.run(
+        [FFMPEG, "-hide_banner", "-nostats", "-i", path,
+         "-af", f"bandpass=f={freq}:w=200,volumedetect", "-f", "null", "-"],
+        capture_output=True,
+    )
+    saida = r.stderr.decode("utf-8", errors="replace")
+    m = re.search(r"mean_volume:\s*(-?[\d.]+) dB", saida)
+    if not m:
+        raise SystemExit(f"nao consegui medir {path} @ {freq}Hz:\n{saida[-500:]}")
+    return float(m.group(1))
+
+
+def duracao(path):
+    r = subprocess.run(
+        [FFPROBE, "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nw=1:nk=1", path],
+        capture_output=True,
+    )
+    return float(r.stdout.decode().strip())
+
+
+if not PIPER_AVAILABLE:
+    print("Piper indisponivel — este teste precisa de fala real. Pulando.")
+    sys.exit(0)
+
+tmp = tempfile.mkdtemp(prefix="cleaner_test_")
+
+# ── Monta a entrada: fala real do Piper + tom de 6000 Hz por cima ──────────
+wav_voz = gerar_wav_titulo(
+    "Olha o que esse jogador fez na hora do aperto, simplesmente inacreditavel."
+)
+if not wav_voz or not os.path.exists(wav_voz):
+    print("Piper nao gerou o wav de fala. Pulando.")
+    sys.exit(0)
+
+dur_voz = duracao(wav_voz)
+mistura = os.path.join(tmp, "mistura.wav")
+run([FFMPEG, "-y", "-loglevel", "error",
+     "-i", wav_voz,
+     "-f", "lavfi", "-i",
+     f"sine=frequency={FREQ_MUSICA}:sample_rate=44100:duration={dur_voz:.3f}",
+     "-filter_complex",
+     f"[0:a]aresample=44100,volume={NIVEL_VOZ}[v];"
+     f"[1:a]volume={NIVEL_MUSICA}[m];"
+     f"[v][m]amix=inputs=2:duration=first:normalize=0[a]",
+     "-map", "[a]", "-ac", "2", "-ar", "44100", mistura])
+
+limpo = os.path.join(tmp, "limpo.wav")
+
+mus_antes = medir(mistura, FREQ_MUSICA)
+voz_antes = medir(mistura, FREQ_VOZ)
+
+# ── Caso principal: separacao de uma mistura valida ────────────────────────
+ok = separar_voz(mistura, limpo)
+
+print("=" * 68)
+checa("retorna True numa entrada valida", ok is True)
+
+if not ok or not os.path.exists(limpo):
+    print("  (separacao nao produziu saida — resto das medicoes impossivel)")
+    print(f"\n{len(FALHAS)} falha(s)")
+    sys.exit(1)
+
+mus_depois = medir(limpo, FREQ_MUSICA)
+voz_depois = medir(limpo, FREQ_VOZ)
+queda_musica = mus_antes - mus_depois
+perda_voz = voz_antes - voz_depois
+
+print(f"  musica (6000 Hz)  antes {mus_antes:7.2f} dB -> depois {mus_depois:7.2f} dB"
+      f"   queda {queda_musica:6.2f} dB")
+print(f"  voz    (1000 Hz)  antes {voz_antes:7.2f} dB -> depois {voz_depois:7.2f} dB"
+      f"   perda {perda_voz:6.2f} dB")
+print(f"  duracao           antes {dur_voz:7.3f} s  -> depois {duracao(limpo):7.3f} s")
+print("=" * 68)
+
+checa(f"musica cai >= {QUEDA_MUSICA_MIN_DB} dB", queda_musica >= QUEDA_MUSICA_MIN_DB,
+      f"(caiu {queda_musica:.2f} dB — o stem instrumental nao esta sendo descartado)")
+checa(f"voz perde <= {PERDA_VOZ_MAX_DB} dB", perda_voz <= PERDA_VOZ_MAX_DB,
+      f"(perdeu {perda_voz:.2f} dB — o modelo esta comendo a fala junto com a musica)")
+checa(f"duracao preservada (+-{TOLERANCIA_DUR_S}s)",
+      abs(duracao(limpo) - dur_voz) <= TOLERANCIA_DUR_S,
+      f"(entrada {dur_voz:.3f}s vs saida {duracao(limpo):.3f}s — "
+      f"o remux com -c:v copy vai dessincronizar o video)")
+
+# ── Falhas: precisam retornar False e nao deixar arquivo pela metade ───────
+print("entrada invalida:")
+
+fantasma = os.path.join(tmp, "nao_existe.wav")
+saida_fantasma = os.path.join(tmp, "saida_fantasma.wav")
+checa("arquivo inexistente retorna False",
+      separar_voz(fantasma, saida_fantasma) is False)
+checa("arquivo inexistente nao deixa saida", not os.path.exists(saida_fantasma))
+
+lixo = os.path.join(tmp, "lixo.wav")
+with open(lixo, "wb") as f:
+    f.write(b"isso nao e audio" * 64)
+saida_lixo = os.path.join(tmp, "saida_lixo.wav")
+checa("arquivo corrompido retorna False", separar_voz(lixo, saida_lixo) is False)
+checa("arquivo corrompido nao deixa saida parcial", not os.path.exists(saida_lixo))
+
+print()
+if FALHAS:
+    print(f"{len(FALHAS)} falha(s): {', '.join(FALHAS)}")
+    sys.exit(1)
+print("todos os testes passaram")
+sys.exit(0)
