@@ -118,12 +118,16 @@ def _cleanup_download(url: str | None) -> list[str]:
     O vídeo final em clips/ NÃO é apagado — fica preservado localmente.
     Devolve lista de paths removidos.
 
-    Leva junto o cache da limpeza de áudio (`*_voz.wav` e, no ranking,
-    `*_limpo.mp4`). Ele só existe para poupar GPU em re-render do MESMO trecho;
-    sem o mp4 cru o re-render baixa de novo de todo jeito, então guardar a voz
-    separada aqui só acumularia arquivo órfão. Os globs usam o vid_id no meio do
-    nome de propósito: os dois pipelines nomeiam diferente (`<id>_0.00_12.00_voz`
-    e `rk_<id>_0_12_voz`) e um padrão ancorado no início perderia o do ranking.
+    Leva junto o cache da limpeza de áudio (`*_stem_<modo>.wav` e, no ranking,
+    `*_limpo_<modo>.mp4`). Ele só existe para poupar GPU em re-render do MESMO
+    trecho; sem o mp4 cru o re-render baixa de novo de todo jeito, então guardar
+    o áudio separado aqui só acumularia arquivo órfão.
+
+    Os globs usam o vid_id no meio do nome de propósito: os dois pipelines
+    nomeiam diferente (`<id>_0.00_12.00_stem_voz` e `rk_<id>_0_12_stem_voz`) e um
+    padrão ancorado no início perderia o do ranking. E terminam em `_*` para
+    pegar os dois modos — `voz` e `sons` geram arquivos separados, os dois
+    precisam ser limpos.
     """
     removidos = []
     vid_id = _extrair_video_id(url or "")
@@ -136,7 +140,7 @@ def _cleanup_download(url: str | None) -> list[str]:
             except OSError as e:
                 print(f"[cleanup] falha apagando download {cru}: {e}")
 
-        for padrao in (f"*{vid_id}*_voz.wav", f"*{vid_id}*_limpo.mp4"):
+        for padrao in (f"*{vid_id}*_stem_*.wav", f"*{vid_id}*_limpo_*.mp4"):
             for p in Path(DOWNLOAD_DIR).glob(padrao):
                 try:
                     p.unlink()
@@ -461,6 +465,7 @@ class RankingModel(BaseModel):
     trilha_fundo:    str | None = None
     trilha_modo:     str = "50_50"
     limpar_audio:    bool = False
+    limpar_audio_modo: str = "voz"
     hook:            dict | None = None
     outro:           dict | None = None
     legenda:         dict | None = None
@@ -492,6 +497,7 @@ class UpdateVideoRequest(BaseModel):
     musica_fundo:    str             | None = None
     musica_modo:     str             | None = None
     limpar_audio:    bool            | None = None
+    limpar_audio_modo: str           | None = None
     trim_inicio_s:   float           | None = None
     trim_fim_s:      float           | None = None
 
@@ -541,6 +547,7 @@ def add_video(req: AddVideoRequest):
         "musica_fundo":   "none",
         "musica_modo":    "100_musica",
         "limpar_audio":   False,
+        "limpar_audio_modo": "voz",
         "trim_inicio_s":  0.0,
         "trim_fim_s":     duracao if (duracao and duracao > 0) else 12.0,
         "status":         "editando",
@@ -587,6 +594,7 @@ def update_video(idx: int, req: UpdateVideoRequest):
     if req.musica_fundo    is not None: lista_videos[idx]["musica_fundo"]   = req.musica_fundo
     if req.musica_modo     is not None: lista_videos[idx]["musica_modo"]    = req.musica_modo
     if req.limpar_audio    is not None: lista_videos[idx]["limpar_audio"]   = req.limpar_audio
+    if req.limpar_audio_modo is not None: lista_videos[idx]["limpar_audio_modo"] = req.limpar_audio_modo
     if req.trim_inicio_s   is not None: lista_videos[idx]["trim_inicio_s"]  = req.trim_inicio_s
     if req.trim_fim_s      is not None: lista_videos[idx]["trim_fim_s"]     = req.trim_fim_s
     return lista_videos[idx]
@@ -647,6 +655,7 @@ def search_viral(req: SearchRequest):
             "musica_fundo":   "none",
             "musica_modo":    "100_musica",
             "limpar_audio":   False,
+            "limpar_audio_modo": "voz",
             "status":         "editando",
             "processado":     False,
         }
@@ -1030,6 +1039,7 @@ class CreateRankingRequest(BaseModel):
     trilha_fundo:  str | None = None
     trilha_modo:   str | None = RANKING_TRILHA_MODO_DEFAULT
     limpar_audio:  bool = False
+    limpar_audio_modo: str = "voz"
     tipo:          str = "ranking"
 
 
@@ -1087,6 +1097,7 @@ def criar_ranking(req: CreateRankingRequest):
         "trilha_fundo": req.trilha_fundo,
         "trilha_modo": req.trilha_modo or RANKING_TRILHA_MODO_DEFAULT,
         "limpar_audio": req.limpar_audio,
+        "limpar_audio_modo": req.limpar_audio_modo,
         "hook": None,
         "outro": {"texto": RANKING_OUTRO_DEFAULT_TEXTO, "estilo": RANKING_OUTRO_DEFAULT},
         "legenda": {"ativa": False, "estilo": "AMARELO_CLASSICO"},
@@ -1131,7 +1142,7 @@ def editar_ranking(rid: str, req: dict):
     _exigir_editavel(rk)
     campos = ["titulo_geral", "ordem", "quantidade", "overlay", "narrar_titulo_geral", "legendar_titulo_geral",
               "narrar_titulos_itens", "transicao_tipo", "transicao_sfx", "trilha_fundo", "trilha_modo",
-              "limpar_audio",
+              "limpar_audio", "limpar_audio_modo",
               "hook", "outro", "legenda", "status", "title_y", "font", "cor_titulo", "titulo_borda", "itens_y", "esquema_cores", "layout_modo"]
     for c in campos:
         if c in req and req[c] is not None:

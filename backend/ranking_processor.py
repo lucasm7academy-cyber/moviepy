@@ -336,24 +336,27 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         return None
     print(f"   ├─ [Fase 1/4 - Download] ✔️ Trecho baixado com sucesso.")
 
-    # ── Limpeza de áudio: tira a música com copyright do trecho ─────────────
+    # ── Limpeza de áudio: separa voz e sons do trecho ────────────────────────
     # A regra do ranking é mais simples que a do pipeline de vídeo: aqui o mute
     # depende SÓ de trilha_modo (linha 499-500), sem olhar trilha_fundo. No modo
     # 100_musica o áudio do item já vem em 0.0, então limpar seria GPU jogada
-    # fora. Mesmo default do `.get` de lá, de propósito.
+    # fora — vale para os dois modos. Mesmo default do `.get` de lá, de propósito.
     if (ranking.get("limpar_audio")
             and ranking.get("trilha_modo", "50_50") != "100_musica"):
         # NÃO limpa `raw` no lugar. baixar_trecho cacheia por caminho e reusa o
         # arquivo entre renders (linha 70): limpar ali deixaria o trecho
         # permanentemente sem música, e desligar o toggle depois continuaria
         # entregando áudio só-voz, sem nada explicando o porquê.
-        limpo = os.path.splitext(raw)[0] + "_limpo.mp4"
+        modo_limpeza = ranking.get("limpar_audio_modo") or "voz"
+        limpo = os.path.splitext(raw)[0] + f"_limpo_{modo_limpeza}.mp4"
         if not os.path.exists(limpo):
             shutil.copy2(raw, limpo)
-            # O nome de `raw` já carrega vid_id + trecho, então serve de chave
-            # de cache. O sufixo _voz.wav é o que a limpeza de downloads varre.
-            cache_voz = os.path.splitext(raw)[0] + "_voz.wav"
-            if not limpar_audio_do_video(limpo, cache_voz):
+            # O nome de `raw` já carrega vid_id + trecho, então serve de chave de
+            # cache; o modo entra junto porque "voz" e "sons" são opostos e
+            # compartilhar chave entregaria o wav do modo anterior. O padrão
+            # _stem_<modo>.wav é o que a limpeza de downloads varre.
+            cache_voz = os.path.splitext(raw)[0] + f"_stem_{modo_limpeza}.wav"
+            if not limpar_audio_do_video(limpo, cache_voz, modo_limpeza):
                 try:
                     os.unlink(limpo)
                 except OSError:
@@ -361,10 +364,13 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
                 # Levanta em vez de devolver None: process_single_item captura a
                 # exceção e emite a mensagem real (ranking_processor:1025),
                 # enquanto None viraria o genérico "link inválido?".
+                motivo = ("deixaria a música com copyright no vídeo"
+                          if modo_limpeza == "voz"
+                          else "deixaria a voz original no vídeo")
                 raise RuntimeError(
                     f"item #{posicao}: a limpeza de áudio falhou, então o "
                     f"ranking não foi gerado (seguir com o áudio original "
-                    f"deixaria a música com copyright no vídeo)."
+                    f"{motivo})."
                 )
         raw = limpo
         print(f"   ├─ [Fase 1/4 - Download] 🎤 Áudio limpo — só a voz.")

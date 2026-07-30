@@ -1,5 +1,5 @@
 """
-Teste comportamental de audio_cleaner.separar_voz: mede se a musica sai de
+Teste comportamental de audio_cleaner.separar_audio: mede se a musica sai de
 verdade e se a voz sobrevive.
 
 POR QUE FALA REAL (Piper) E NAO UM TOM, como nos outros testes de audio:
@@ -16,6 +16,10 @@ para medir isolada por bandpass sem contaminar a medicao da voz.
   voz    = Piper pt_BR-faber-medium (fala real, banda ~300-3000 Hz)
   musica = 6000 Hz continuo
 
+Os DOIS modos sao medidos com a mesma mistura, um espelhando o outro:
+  manter="voz"  → musica cai, voz sobrevive   (tira copyright)
+  manter="sons" → voz cai, musica sobrevive   (tira narracao/comentarista)
+
 DURACAO E CRITERIO, NAO DETALHE: o audio limpo e remuxado no lugar do
 original com -c:v copy. Se o modelo devolver duracao diferente da entrada, o
 video dessincroniza da voz — e um bug silencioso, que ninguem ve em teste de
@@ -31,7 +35,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from audio_cleaner import limpar_audio_do_video, separar_voz
+from audio_cleaner import caminho_cache, limpar_audio_do_video, separar_audio
 from narration import PIPER_AVAILABLE, gerar_wav_titulo
 
 FFMPEG = r"C:/Users/78787/Documents/ffmpeg/bin/ffmpeg"
@@ -139,7 +143,7 @@ mus_antes = medir(mistura, FREQ_MUSICA)
 voz_antes = medir(mistura, FREQ_VOZ)
 
 # ── Caso principal: separacao de uma mistura valida ────────────────────────
-ok = separar_voz(mistura, limpo)
+ok = separar_audio(mistura, limpo)
 
 print("=" * 68)
 checa("retorna True numa entrada valida", ok is True)
@@ -170,20 +174,80 @@ checa(f"duracao preservada (+-{TOLERANCIA_DUR_S}s)",
       f"(entrada {dur_voz:.3f}s vs saida {duracao(limpo):.3f}s — "
       f"o remux com -c:v copy vai dessincronizar o video)")
 
+# ── Modo inverso: manter="sons" (joga a voz e o canto fora) ────────────────
+#
+# Espelho exato do caso acima. Os limites sao os MESMOS de proposito: se um modo
+# separa bem, o outro tem que separar igual — sao os dois lados da mesma passada
+# do modelo. Usar limites diferentes esconderia um lado ruim.
+#
+# ATENCAO ao ler este teste: este modo MANTEM a musica, inclusive a com
+# copyright. Ele nao serve para escapar de claim, serve para tirar
+# narracao/comentarista e ficar so com a ambiencia.
+print("modo sons (joga a voz fora):")
+so_sons = os.path.join(tmp, "so_sons.wav")
+ok_sons = separar_audio(mistura, so_sons, manter="sons")
+checa("retorna True", ok_sons is True)
+
+if ok_sons and os.path.exists(so_sons):
+    mus_sons = medir(so_sons, FREQ_MUSICA)
+    voz_sons = medir(so_sons, FREQ_VOZ)
+    queda_voz = voz_antes - voz_sons
+    perda_musica = mus_antes - mus_sons
+
+    print(f"  voz    (1000 Hz)  antes {voz_antes:7.2f} dB -> depois {voz_sons:7.2f} dB"
+          f"   queda {queda_voz:6.2f} dB")
+    print(f"  musica (6000 Hz)  antes {mus_antes:7.2f} dB -> depois {mus_sons:7.2f} dB"
+          f"   perda {perda_musica:6.2f} dB")
+
+    checa(f"voz cai >= {QUEDA_MUSICA_MIN_DB} dB", queda_voz >= QUEDA_MUSICA_MIN_DB,
+          f"(caiu {queda_voz:.2f} dB — o stem de voz nao esta sendo descartado)")
+    checa(f"musica perde <= {PERDA_VOZ_MAX_DB} dB", perda_musica <= PERDA_VOZ_MAX_DB,
+          f"(perdeu {perda_musica:.2f} dB — os sons estao sumindo junto com a voz)")
+    checa(f"duracao preservada (+-{TOLERANCIA_DUR_S}s)",
+          abs(duracao(so_sons) - dur_voz) <= TOLERANCIA_DUR_S,
+          f"(entrada {dur_voz:.3f}s vs saida {duracao(so_sons):.3f}s)")
+    # Se os dois modos devolvessem a mesma coisa, os checks acima poderiam
+    # passar por coincidencia num material facil. Isto trava que sao opostos.
+    checa("as duas saidas sao de fato diferentes",
+          abs(medir(limpo, FREQ_VOZ) - voz_sons) >= 10.0,
+          "(os dois modos produziram audio parecido na banda de voz — "
+          "provavelmente o parametro manter esta sendo ignorado)")
+
+print("modo invalido:")
+checa("manter desconhecido retorna False",
+      separar_audio(mistura, os.path.join(tmp, "nunca.wav"), manter="xpto") is False,
+      "(um modo com erro de digitacao tem que falhar alto, nao cair "
+      "silenciosamente no default e entregar o oposto do pedido)")
+checa("manter desconhecido nao deixa saida",
+      not os.path.exists(os.path.join(tmp, "nunca.wav")))
+
+# ── Cache: o modo TEM que entrar na chave ──────────────────────────────────
+# Sem isso, trocar de modo reusaria o wav do modo anterior e entregaria
+# exatamente o oposto do pedido, sem erro nenhum na tela.
+print("chave de cache por modo:")
+c_voz = caminho_cache(tmp, "abc123", 0.0, 12.0, manter="voz")
+c_sons = caminho_cache(tmp, "abc123", 0.0, 12.0, manter="sons")
+checa("voz e sons geram caminhos diferentes", c_voz != c_sons,
+      f"(os dois deram {c_voz!r} — trocar o modo reusaria o wav errado)")
+checa("os dois batem com o glob _stem_*.wav (contrato da limpeza em main.py)",
+      "_stem_" in os.path.basename(c_voz) and c_voz.endswith(".wav")
+      and "_stem_" in os.path.basename(c_sons) and c_sons.endswith(".wav"),
+      f"(voz={os.path.basename(c_voz)}, sons={os.path.basename(c_sons)})")
+
 # ── Falhas: precisam retornar False e nao deixar arquivo pela metade ───────
 print("entrada invalida:")
 
 fantasma = os.path.join(tmp, "nao_existe.wav")
 saida_fantasma = os.path.join(tmp, "saida_fantasma.wav")
 checa("arquivo inexistente retorna False",
-      separar_voz(fantasma, saida_fantasma) is False)
+      separar_audio(fantasma, saida_fantasma) is False)
 checa("arquivo inexistente nao deixa saida", not os.path.exists(saida_fantasma))
 
 lixo = os.path.join(tmp, "lixo.wav")
 with open(lixo, "wb") as f:
     f.write(b"isso nao e audio" * 64)
 saida_lixo = os.path.join(tmp, "saida_lixo.wav")
-checa("arquivo corrompido retorna False", separar_voz(lixo, saida_lixo) is False)
+checa("arquivo corrompido retorna False", separar_audio(lixo, saida_lixo) is False)
 checa("arquivo corrompido nao deixa saida parcial", not os.path.exists(saida_lixo))
 
 # ══ limpar_audio_do_video: o que os pipelines de render chamam ════════════
@@ -298,7 +362,7 @@ res_conc = {}
 
 def _separa_em_thread(i):
     try:
-        res_conc[i] = separar_voz(entradas_conc[i],
+        res_conc[i] = separar_audio(entradas_conc[i],
                                   os.path.join(tmp, f"conc_saida{i}.wav"))
     except Exception as e:
         res_conc[i] = f"{type(e).__name__}: {e}"

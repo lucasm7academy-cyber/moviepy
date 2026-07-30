@@ -70,14 +70,17 @@ subprocess.run([FFMPEG, "-y", "-loglevel", "error",
 md5_trecho_original = md5(trecho)
 
 chamadas = []
+modos = []
 
 
 def roda(ranking, retorno_do_cleaner):
     """Executa montar_item com os stubs e devolve a excecao que saiu."""
     chamadas.clear()
+    modos.clear()
 
-    def cleaner_falso(video_path, wav_cache):
+    def cleaner_falso(video_path, wav_cache, manter="voz"):
         chamadas.append(video_path)
+        modos.append(manter)
         return retorno_do_cleaner
 
     orig_baixar = rp.baixar_trecho
@@ -115,9 +118,10 @@ checa("NAO passou o arquivo do cache para o cleaner",
       chamadas and chamadas[0] != trecho,
       f"(passou {chamadas[0] if chamadas else None!r} — limpar o proprio cache "
       f"deixa o trecho sem musica para sempre)")
-checa("passou uma copia _limpo.mp4",
-      chamadas and chamadas[0].endswith("_limpo.mp4"),
+checa("passou uma copia _limpo_<modo>.mp4",
+      chamadas and chamadas[0].endswith("_limpo_voz.mp4"),
       f"(passou {chamadas[0] if chamadas else None!r})")
+checa("modo default e voz", modos == ["voz"], f"(modos: {modos})")
 checa("cache de download continua com a musica",
       md5(trecho) == md5_trecho_original,
       "(o mp4 do cache foi alterado — desligar o toggle nao volta mais)")
@@ -151,10 +155,22 @@ checa("mensagem fala de audio", erro and "áudio" in str(erro).lower(),
       f"(mensagem: {erro})")
 checa("mensagem diz qual item", erro and "#1" in str(erro), f"(mensagem: {erro})")
 checa("cache de download intacto na falha", md5(trecho) == md5_trecho_original)
-checa("nao deixa a copia _limpo.mp4 para tras",
-      not os.path.exists(os.path.splitext(trecho)[0] + "_limpo.mp4"),
+checa("nao deixa a copia _limpo_<modo>.mp4 para tras",
+      not os.path.exists(os.path.splitext(trecho)[0] + "_limpo_voz.mp4"),
       "(a copia sobreviveu a falha — o render seguinte a reusaria como se "
       "estivesse limpa)")
+
+# ── Modo sons: o parametro tem que chegar no cleaner ───────────────────────
+# Se o modo nao fosse repassado, o cleaner cairia no default "voz" e entregaria
+# o OPOSTO do pedido — voz preservada onde o usuario queria voz removida.
+print("limpar_audio_modo=sons:")
+erro = roda({**BASE, "limpar_audio": True, "limpar_audio_modo": "sons"}, True)
+checa("repassa manter='sons' para o cleaner", modos == ["sons"],
+      f"(modos: {modos} — o modo nao chegou, o cleaner faria o oposto)")
+checa("a copia leva o modo no nome",
+      chamadas and chamadas[0].endswith("_limpo_sons.mp4"),
+      f"(passou {chamadas[0] if chamadas else None!r} — sem o modo no nome, "
+      f"trocar de modo reusaria o mp4 do modo anterior)")
 
 print()
 if FALHAS:

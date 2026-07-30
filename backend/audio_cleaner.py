@@ -1,17 +1,26 @@
 """
-Separacao de voz/instrumental — tira a musica com copyright dos clipes.
+Separacao de voz/instrumental nos clipes coletados.
 
 Unico modulo do projeto que conhece o Demucs. A interface e uma funcao:
 
-    separar_voz(wav_entrada, wav_saida) -> bool
+    separar_audio(wav_entrada, wav_saida, manter="voz"|"sons") -> bool
 
 Trocar de modelo depois (MDX-Net, etc) e reescrever este arquivo; os dois
 pipelines de render nao precisam saber.
 
-O que sobra na saida e o stem `vocals`: voz falada e cantada. Musica, torcida,
-apito e ambiencia vao todos embora junto — nao ha como separar efeito sonoro
-de musica, os dois vivem no mesmo stem. A ambiencia se recompoe depois com a
-trilha propria e os SFX de preset.
+Os dois modos saem da MESMA passada do modelo, so muda qual lado e descartado:
+
+  manter="voz"   fica o stem `vocals` (voz falada e cantada). Musica, torcida,
+                 apito e ambiencia vao embora juntos. E o modo que resolve
+                 copyright: a musica protegida sai do clipe.
+
+  manter="sons"  fica `other+drums+bass` (musica, ambiencia, efeitos). A voz e
+                 o canto saem. Serve para tirar narracao/comentarista e colocar
+                 a propria voz em cima. ATENCAO: este modo MANTEM a musica,
+                 inclusive a com copyright — nao protege de claim nenhum.
+
+Nos dois casos musica e efeito sonoro andam juntos: nao ha como separar os
+dois, vivem no mesmo stem.
 """
 import os
 import subprocess
@@ -40,7 +49,7 @@ def _get_separator():
     """
     Carrega o htdemucs uma vez por processo.
 
-    Subir o modelo leva alguns segundos. Como separar_voz e chamada por corte,
+    Subir o modelo leva alguns segundos. Como separar_audio e chamada por corte,
     recarregar a cada chamada dominaria o custo — seriam ~5s de carga contra
     ~2-3s de inferencia. O lock protege o caso de dois itens sendo processados
     em paralelo (o ranking usa thread pool).
@@ -63,15 +72,37 @@ def _get_separator():
         return _separator
 
 
-def separar_voz(wav_entrada: str, wav_saida: str) -> bool:
+MODOS = ("voz", "sons")
+
+# Os stems que sobram em cada modo. htdemucs separa em 4; "sons" e a soma dos
+# tres que nao sao voz.
+_STEMS_POR_MODO = {
+    "voz": ("vocals",),
+    "sons": ("other", "drums", "bass"),
+}
+
+
+def separar_audio(wav_entrada: str, wav_saida: str, manter: str = "voz") -> bool:
     """
-    Escreve em `wav_saida` so a voz de `wav_entrada`. True se deu certo.
+    Escreve em `wav_saida` so o lado pedido de `wav_entrada`. True se deu certo.
+
+    `manter="voz"` deixa a voz e joga a musica fora; `manter="sons"` faz o
+    contrario. Ver o docstring do modulo para o que cada um serve.
+
+    Modo desconhecido devolve False em vez de cair no default: um erro de
+    digitacao entregaria silenciosamente o OPOSTO do que foi pedido, e no modo
+    "voz" isso significa publicar um video com a musica protegida achando que
+    esta limpo.
 
     Nunca deixa arquivo pela metade: escreve num .parcial e so troca pelo
     destino no fim (mesmo padrao de _adicionar_trilha_fundo). Um wav truncado
     no lugar do audio limpo seria pior que falhar — o render seguiria com audio
     quebrado.
     """
+    if manter not in _STEMS_POR_MODO:
+        print(f"[cleaner] modo desconhecido: {manter!r} (esperado: {MODOS})")
+        return False
+
     if not wav_entrada or not os.path.exists(wav_entrada):
         print(f"[cleaner] entrada nao existe: {wav_entrada}")
         return False
@@ -83,7 +114,13 @@ def separar_voz(wav_entrada: str, wav_saida: str) -> bool:
         sep = _get_separator()
         with _lock_inferencia:
             _, stems = sep.separate_audio_file(wav_entrada)
-        save_audio(stems["vocals"], parcial, samplerate=sep.samplerate)
+
+        nomes = _STEMS_POR_MODO[manter]
+        saida = stems[nomes[0]]
+        for nome in nomes[1:]:
+            saida = saida + stems[nome]
+
+        save_audio(saida, parcial, samplerate=sep.samplerate)
         os.replace(parcial, wav_saida)
         return True
     except Exception as e:
@@ -97,23 +134,32 @@ def separar_voz(wav_entrada: str, wav_saida: str) -> bool:
                 pass
 
 
-def caminho_cache(dir_base: str, video_id: str, inicio_s: float, fim_s: float) -> str:
+def caminho_cache(dir_base: str, video_id: str, inicio_s: float, fim_s: float,
+                  manter: str = "voz") -> str:
     """
-    Caminho do wav de voz de um trecho. O trim entra no nome de proposito:
-    mudar o corte tem que gerar chave nova, senao o render reusaria a voz do
-    trecho antigo.
+    Caminho do wav separado de um trecho.
 
-    O sufixo `_voz.wav` e contrato com a limpeza de downloads em main.py, que
-    varre por esse padrao. Mudar aqui sem mudar la deixa wav orfao acumulando.
+    Trim E modo entram no nome de proposito. O trim porque mudar o corte tem que
+    gerar chave nova, senao o render reusaria o audio do trecho antigo. O modo
+    porque "voz" e "sons" sao opostos: com a mesma chave, trocar de modo
+    entregaria o wav do modo anterior — o oposto do pedido, sem erro na tela.
+
+    O padrao `_stem_<modo>.wav` e contrato com a limpeza de downloads em
+    main.py, que varre por `*_stem_*.wav`. Mudar aqui sem mudar la deixa wav
+    orfao acumulando em downloads/.
     """
-    return os.path.join(dir_base, f"{video_id}_{inicio_s:.2f}_{fim_s:.2f}_voz.wav")
+    return os.path.join(
+        dir_base, f"{video_id}_{inicio_s:.2f}_{fim_s:.2f}_stem_{manter}.wav"
+    )
 
 
-def limpar_audio_do_video(video_path: str, wav_cache: str) -> bool:
+def limpar_audio_do_video(video_path: str, wav_cache: str,
+                          manter: str = "voz") -> bool:
     """
-    Troca o audio de `video_path` por so a voz, no proprio arquivo.
+    Troca o audio de `video_path` pelo lado pedido, no proprio arquivo.
 
-    `wav_cache` e onde a voz separada mora. Existindo, o modelo e pulado — e o
+    `wav_cache` e onde o audio separado mora — use caminho_cache para montar,
+    porque a chave TEM que incluir o modo. Existindo, o modelo e pulado, e o
     que faz re-render sair de graca depois da primeira vez.
 
     O video e remuxado com -c:v copy: nao reencoda. Isso importa duas vezes —
@@ -141,7 +187,7 @@ def limpar_audio_do_video(video_path: str, wav_cache: str) -> bool:
                 print(f"[cleaner] nao extraiu o audio de "
                       f"{os.path.basename(video_path)}: {erro}")
                 return False
-            if not separar_voz(bruto, wav_cache):
+            if not separar_audio(bruto, wav_cache, manter=manter):
                 return False
         except Exception as e:
             print(f"[cleaner] erro extraindo audio: {e}")

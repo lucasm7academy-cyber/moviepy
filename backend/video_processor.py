@@ -1897,20 +1897,26 @@ async def processar_video(item: dict, clip_index: int, emit) -> str | None:
         # inteiro baixado.
         if item.get("limpar_audio") and _audio_do_clipe_e_usado(item):
             await cb("status", "limpando_audio")
+            modo_limpeza = item.get("limpar_audio_modo") or "voz"
             cache_voz = caminho_cache(
-                os.path.dirname(video_path), vid_id, inicio_s, fim_s
+                os.path.dirname(video_path), vid_id, inicio_s, fim_s,
+                manter=modo_limpeza,
             )
             ok_limpo = await asyncio.to_thread(
-                limpar_audio_do_video, video_path, cache_voz
+                limpar_audio_do_video, video_path, cache_voz, modo_limpeza
             )
             if not ok_limpo:
                 # Abortar e proposital. Seguir com o audio original entregaria
-                # um video com a musica protegida parecendo limpo — o usuario
-                # publicaria e tomaria o claim exatamente por confiar no botao.
+                # o OPOSTO do que foi pedido, parecendo certo: no modo voz, um
+                # video com a musica protegida que o usuario publicaria confiando
+                # no botao; no modo sons, a narracao que ele queria fora.
+                motivo = ("deixaria a música com copyright no vídeo"
+                          if modo_limpeza == "voz"
+                          else "deixaria a voz original no vídeo")
                 raise RuntimeError(
-                    "A limpeza de áudio falhou, então o vídeo não foi gerado "
-                    "(seguir com o áudio original deixaria a música com "
-                    "copyright no vídeo). Tente gerar de novo."
+                    f"A limpeza de áudio falhou, então o vídeo não foi gerado "
+                    f"(seguir com o áudio original {motivo}). "
+                    f"Tente gerar de novo."
                 )
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)

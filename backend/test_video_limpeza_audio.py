@@ -71,8 +71,8 @@ def roda(item_extra, retorno_do_cleaner):
     async def emit(ev):
         eventos.append(ev)
 
-    def cleaner_falso(video_path, wav_cache):
-        chamadas.append((video_path, wav_cache))
+    def cleaner_falso(video_path, wav_cache, manter="voz"):
+        chamadas.append((video_path, wav_cache, manter))
         return retorno_do_cleaner
 
     originais = (vp.baixar_video, vp.limpar_audio_do_video, vp.gerar_titulo_clip)
@@ -111,15 +111,42 @@ ev = roda({"limpar_audio": True}, True)
 checa("chama o cleaner uma vez", len(chamadas) == 1, f"(chamou {len(chamadas)}x)")
 checa("emite status limpando_audio", "limpando_audio" in status_de(ev),
       f"(status: {status_de(ev)} — sem isso o painel nao mostra a fase)")
-# O sufixo _voz.wav e contrato com o glob de _cleanup_download em main.py: se
-# mudar aqui sem mudar la, os wavs acumulam em downloads/ para sempre.
-checa("passa um cache terminando em _voz.wav",
-      chamadas and chamadas[0][1].endswith("_voz.wav"),
+# O padrao _stem_<modo>.wav e contrato com o glob de _cleanup_download em
+# main.py: se mudar aqui sem mudar la, os wavs acumulam em downloads/ para sempre.
+checa("passa um cache no padrao _stem_<modo>.wav",
+      chamadas and "_stem_" in chamadas[0][1] and chamadas[0][1].endswith(".wav"),
       f"(passou {chamadas[0][1] if chamadas else None!r})")
 checa("o cache leva o trecho no nome",
       chamadas and "0.00" in chamadas[0][1] and "3.00" in chamadas[0][1],
       f"(passou {chamadas[0][1] if chamadas else None!r} — sem o trim no nome, "
       f"mudar o corte reusaria a voz do trecho antigo)")
+checa("modo default e voz",
+      chamadas and chamadas[0][2] == "voz"
+      and chamadas[0][1].endswith("_stem_voz.wav"),
+      f"(passou modo={chamadas[0][2] if chamadas else None!r}, "
+      f"cache={chamadas[0][1] if chamadas else None!r})")
+
+# ── Modo sons: o parametro tem que chegar no cleaner e na chave de cache ───
+# Se o modo nao fosse repassado, o cleaner cairia no default "voz" e entregaria
+# o OPOSTO do pedido. E se nao entrasse na chave, trocar de modo reusaria o wav
+# do modo anterior — o mesmo erro, por outro caminho.
+print("limpar_audio_modo=sons:")
+ev = roda({"limpar_audio": True, "limpar_audio_modo": "sons"}, True)
+checa("repassa manter='sons'", chamadas and chamadas[0][2] == "sons",
+      f"(passou {chamadas[0][2] if chamadas else None!r})")
+checa("a chave de cache leva o modo",
+      chamadas and chamadas[0][1].endswith("_stem_sons.wav"),
+      f"(passou {chamadas[0][1] if chamadas else None!r})")
+
+print("limpar_audio_modo ausente cai em voz:")
+ev = roda({"limpar_audio": True}, True)
+checa("default sem a chave e voz", chamadas and chamadas[0][2] == "voz",
+      f"(passou {chamadas[0][2] if chamadas else None!r})")
+ev = roda({"limpar_audio": True, "limpar_audio_modo": None}, True)
+checa("chave presente valendo None tambem cai em voz",
+      chamadas and chamadas[0][2] == "voz",
+      f"(passou {chamadas[0][2] if chamadas else None!r} — o `or` no codigo "
+      f"existe justamente para isso; .get com default devolveria None)")
 
 # ── Toggle ligado mas 100% Musica: audio do clipe seria descartado ─────────
 # Espelha _audio_do_clipe_e_usado. Trilha propria + 100_musica muta o clipe, e
