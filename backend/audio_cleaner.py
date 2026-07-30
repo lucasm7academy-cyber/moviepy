@@ -23,7 +23,16 @@ import threading
 # estudio.
 MODELO = "htdemucs"
 
-_lock = threading.Lock()
+_lock_carga = threading.Lock()
+
+# Serializa os forward passes. NAO e sobre VRAM (o pico medido foi 0.90 GB de
+# 8 GB): duas chamadas concorrentes ao mesmo nn.Module morrem com
+# "CUDA error: invalid argument". montar_ranking roda os itens em
+# ThreadPoolExecutor(max_workers=2), entao isso acontecia de verdade — e como
+# o ranking aborta inteiro quando um item falha, derrubava metade dos rankings.
+# Custo de serializar: os cortes entram em fila, ~4.5s cada.
+_lock_inferencia = threading.Lock()
+
 _separator = None
 
 
@@ -41,7 +50,7 @@ def _get_separator():
     servidor para sempre.
     """
     global _separator
-    with _lock:
+    with _lock_carga:
         if _separator is not None:
             return _separator
 
@@ -72,7 +81,8 @@ def separar_voz(wav_entrada: str, wav_saida: str) -> bool:
         from demucs.api import save_audio
 
         sep = _get_separator()
-        _, stems = sep.separate_audio_file(wav_entrada)
+        with _lock_inferencia:
+            _, stems = sep.separate_audio_file(wav_entrada)
         save_audio(stems["vocals"], parcial, samplerate=sep.samplerate)
         os.replace(parcial, wav_saida)
         return True

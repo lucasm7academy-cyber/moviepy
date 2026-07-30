@@ -264,6 +264,59 @@ checa("video sem audio ficou intacto",
       and os.path.getsize(video_mudo) == tam_mudo_antes,
       "(a entrada foi corrompida numa falha — o render seguinte usaria lixo)")
 
+# ══ Duas separacoes ao mesmo tempo ════════════════════════════════════════
+#
+# montar_ranking roda os itens em ThreadPoolExecutor(max_workers=2), entao dois
+# cortes chamam o separador simultaneamente. Medido em 2026-07-29 SEM lock de
+# inferencia: thread 0 devolveu True e a thread 1 morreu com
+# "CUDA error: invalid argument" — dois forward passes concorrentes no mesmo
+# nn.Module nao sobrevivem. Como o ranking aborta inteiro quando um item falha
+# (ranking_processor:1035), isso derrubava metade dos rankings.
+#
+# NAO e falta de VRAM: o pico medido foi 0.90 GB de 8 GB. Serializar nao custa
+# memoria, custa so a fila — ~4.5s por corte, um depois do outro.
+print("duas separacoes concorrentes:")
+
+import threading  # noqa: E402  (local: so este bloco precisa)
+
+entradas_conc = []
+for i in range(2):
+    p = os.path.join(tmp, f"conc_ent{i}.wav")
+    run([FFMPEG, "-y", "-loglevel", "error",
+         "-stream_loop", "-1", "-i", wav_voz,
+         "-f", "lavfi", "-i",
+         f"sine=frequency={FREQ_MUSICA}:sample_rate=44100:duration=12",
+         "-filter_complex",
+         f"[0:a]aresample=44100,volume={NIVEL_VOZ}[v];"
+         f"[1:a]volume={NIVEL_MUSICA}[m];"
+         f"[v][m]amix=inputs=2:duration=first:normalize=0[a]",
+         "-map", "[a]", "-ac", "2", "-ar", "44100", "-t", "12", p])
+    entradas_conc.append(p)
+
+res_conc = {}
+
+
+def _separa_em_thread(i):
+    try:
+        res_conc[i] = separar_voz(entradas_conc[i],
+                                  os.path.join(tmp, f"conc_saida{i}.wav"))
+    except Exception as e:
+        res_conc[i] = f"{type(e).__name__}: {e}"
+
+
+ths = [threading.Thread(target=_separa_em_thread, args=(i,)) for i in range(2)]
+for t in ths:
+    t.start()
+for t in ths:
+    t.join()
+
+checa("as duas threads terminam com True",
+      res_conc.get(0) is True and res_conc.get(1) is True,
+      f"(thread 0: {res_conc.get(0)!r}, thread 1: {res_conc.get(1)!r} — "
+      f"sem serializar a inferencia uma das duas morre com CUDA error)")
+checa("as duas saidas existem",
+      all(os.path.exists(os.path.join(tmp, f"conc_saida{i}.wav")) for i in range(2)))
+
 print()
 if FALHAS:
     print(f"{len(FALHAS)} falha(s): {', '.join(FALHAS)}")
