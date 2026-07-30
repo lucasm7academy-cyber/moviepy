@@ -78,6 +78,20 @@ trecho, então é o ponto de injeção equivalente. A trilha no ranking é globa
 (`ranking["trilha_fundo"]` / `trilha_modo`), não por item — o toggle segue a mesma
 granularidade.
 
+**Aqui a limpeza roda numa CÓPIA, não no arquivo baixado.** `baixar_trecho`
+devolve o mp4 do cache quando ele já existe (`ranking_processor.py:70`) e esse
+arquivo sobrevive entre renders. Limpar nele deixaria o trecho sem música para
+sempre: o usuário desligaria o toggle, renderizaria de novo e continuaria
+recebendo áudio só-voz, sem nada explicando. Então `montar_item` copia para
+`<nome>_limpo.mp4` e limpa a cópia. No pipeline de vídeo esse cuidado não é
+necessário — `cut_<id>.mp4` é regerado a cada render.
+
+**A regra de "vale limpar?" difere entre os dois pipelines.** No vídeo o áudio do
+clipe só é descartado com trilha própria E modo 100_musica (os dois contam). No
+ranking o mute depende só de `trilha_modo` (`ranking_processor.py:499-500`), sem
+olhar `trilha_fundo`. Cada lado espelha o seu, e a UI de cada um espelha o seu
+backend.
+
 ### Cache
 
 `downloads/<video_id>_<ini>_<fim>_voz.wav`. Existindo o arquivo, o Demucs é
@@ -123,11 +137,47 @@ No padrão dos `test_filtro_trilha.py` / `test_trilha_ducking_audio.py` existent
 | | |
 |---|---|
 | Instalação, uma vez | torch+cu124 + demucs, ~2,5 GB; venv 388 MB → ~3,5 GB |
-| Por corte, 1ª vez | ~2–3s de GPU |
-| Ranking de 8 itens | ~20s a mais no render |
+| Por corte, 1ª vez | ~4,5s de GPU (medido, trecho de 12s) |
+| Ranking de 8 itens | ~35s a mais no render, serializado |
 | Re-render (cache) | zero |
-| VRAM | ~3 GB de 8 GB, sem concorrente no backend hoje |
+| VRAM | **0,90 GB de pico** (medido) — a estimativa de ~3 GB estava errada |
 | Recorrente | R$ 0, 100% local |
+
+## Descobertas na implementação
+
+Três coisas que o desenho não previu e que mudaram o código:
+
+**A inferência precisou ser serializada.** `montar_ranking` roda os itens em
+`ThreadPoolExecutor(max_workers=2)` (`ranking_processor.py:1031`). Medido: duas
+separações simultâneas no mesmo `nn.Module` fazem uma delas morrer com
+`CUDA error: invalid argument` — thread 0 devolveu True, thread 1 False. Como o
+ranking aborta inteiro quando um item falha (`ranking_processor.py:1035`), isso
+derrubaria metade dos rankings. Resolvido com um lock em volta do forward pass;
+o custo é só a fila. **Não era falta de VRAM** — o pico medido foi 0,90 GB de 8.
+
+**O cache do `baixar_trecho` seria envenenado.** Ver a seção do pipeline de
+ranking acima. Não estava no desenho e é um bug que passaria silencioso.
+
+**`musica_modo` pode existir valendo `None`.** A composição faz
+`.get("musica_modo", "100_musica")`, e com a chave presente valendo `None` o
+`.get` devolve `None`, não o default — então `vol_orig` vira 1.0 e o clipe entra
+a 100%. `_audio_do_clipe_e_usado` tem que espelhar isso exatamente: tratar `None`
+como 100_musica pularia a limpeza de um item que usa o áudio, e a música iria
+para o vídeo parecendo limpa. Travado em `test_filtro_trilha.py`.
+
+## Qualidade medida
+
+Fala real do Piper + tom de 6000 Hz como música, na RTX 3060 Ti:
+
+| | |
+|---|---|
+| Música (6000 Hz) | −44,10 dB → −76,20 dB (**cai 32,1 dB**) |
+| Voz (1000 Hz) | −62,70 dB → −62,70 dB (**perda 0,00 dB**) |
+| Duração | preservada exatamente |
+
+Controle negativo, para o teste não passar por vacuidade: o stem instrumental
+(`other+drums+bass`) mede −91 dB na banda de voz — 25,4 dB de perda. Ou seja, o
+check de "voz preservada" acusaria com folga se o código pegasse o stem errado.
 
 ## Fora de escopo
 
