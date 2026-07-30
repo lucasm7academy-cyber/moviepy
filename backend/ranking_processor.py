@@ -25,7 +25,7 @@ from config import (
     RANKING_BADGE_FONT_SIZE, RANKING_BADGE_COR,
     RANKING_BADGE_TOP_FRAC, RANKING_TARGET_LUFS, RANKING_FPS,
     RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO, RANKING_TITLE_FONT_SIZE,
-    RANKING_NORMALIZAR_AUDIO_FINAL,
+    RANKING_ITEM_LINE_H, RANKING_NORMALIZAR_AUDIO_FINAL,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
 )
@@ -35,6 +35,7 @@ from video_processor import (
     _get_video_duration, _video_id_from_url,
     _adicionar_hook, _adicionar_trilha_fundo,
 )
+from audio_cleaner import limpar_audio_do_video
 import subtitles
 import narration
 import drive_uploader
@@ -163,7 +164,7 @@ def _render_side_list_png(ranking: dict, current_posicao: int) -> str | None:
         # Medidas equivalentes ao frontend:
         y_offset = int(ranking.get("itens_y") or 820)
         x_offset = 65
-        line_height = 210
+        line_height = RANKING_ITEM_LINE_H
         
         font_file = font_path(ranking.get("font", FONT_DEFAULT))
         try:
@@ -335,6 +336,34 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         return None
     print(f"   ├─ [Fase 1/4 - Download] ✔️ Trecho baixado com sucesso.")
 
+    # ── Limpeza de áudio: tira a música com copyright do trecho ─────────────
+    if ranking.get("limpar_audio"):
+        # NÃO limpa `raw` no lugar. baixar_trecho cacheia por caminho e reusa o
+        # arquivo entre renders (linha 70): limpar ali deixaria o trecho
+        # permanentemente sem música, e desligar o toggle depois continuaria
+        # entregando áudio só-voz, sem nada explicando o porquê.
+        limpo = os.path.splitext(raw)[0] + "_limpo.mp4"
+        if not os.path.exists(limpo):
+            shutil.copy2(raw, limpo)
+            # O nome de `raw` já carrega vid_id + trecho, então serve de chave
+            # de cache. O sufixo _voz.wav é o que a limpeza de downloads varre.
+            cache_voz = os.path.splitext(raw)[0] + "_voz.wav"
+            if not limpar_audio_do_video(limpo, cache_voz):
+                try:
+                    os.unlink(limpo)
+                except OSError:
+                    pass
+                # Levanta em vez de devolver None: process_single_item captura a
+                # exceção e emite a mensagem real (ranking_processor:1025),
+                # enquanto None viraria o genérico "link inválido?".
+                raise RuntimeError(
+                    f"item #{posicao}: a limpeza de áudio falhou, então o "
+                    f"ranking não foi gerado (seguir com o áudio original "
+                    f"deixaria a música com copyright no vídeo)."
+                )
+        raw = limpo
+        print(f"   ├─ [Fase 1/4 - Download] 🎤 Áudio limpo — só a voz.")
+
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     vid_id = _video_id_from_url(link, idx)
     out_path = os.path.join(OUTPUT_DIR, f"rk_item_{idx}_{vid_id}.mp4")
@@ -428,29 +457,34 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         cur = "vid"
 
     # ── Apply Tarja overlay (above video, below overlay mask) ──
+    # shortest=1 em TODO overlay alimentado por "-loop 1": sem ele o PNG é uma
+    # fonte infinita e o eof_action=repeat padrão faz o overlay seguir gerando
+    # frames para sempre depois que o clipe acaba. O item então só parava no
+    # comprimento do áudio — 300s do anullsrc no modo 100_musica —, e 6 itens
+    # viravam ~30 min de vídeo.
     if tarja_png and os.path.exists(tarja_png):
         inputs += ["-loop", "1", "-i", tarja_png]
-        filtros.append(f"[{cur}][{i}:v]overlay=0:0[tarj]")
+        filtros.append(f"[{cur}][{i}:v]overlay=0:0:shortest=1[tarj]")
         cur = "tarj"
         i += 1
 
     if overlay_path_local and os.path.exists(overlay_path_local):
         inputs += ["-loop", "1", "-i", overlay_path_local]
-        filtros.append(f"[{cur}][{i}:v]overlay=0:0[ov]")
+        filtros.append(f"[{cur}][{i}:v]overlay=0:0:shortest=1[ov]")
         cur = "ov"
         i += 1
 
     if sidelist_png:
         # A lista lateral já é do tamanho do vídeo (WIDTHxHEIGHT) e com fundo transparente.
         inputs += ["-loop", "1", "-i", sidelist_png]
-        filtros.append(f"[{cur}][{i}:v]overlay=0:0[bd]")
+        filtros.append(f"[{cur}][{i}:v]overlay=0:0:shortest=1[bd]")
         cur = "bd"
         i += 1
 
     if title_png:
         inputs += ["-loop", "1", "-i", title_png]
         title_y = int(ranking.get("title_y", TITLE_Y_DEFAULT))
-        filtros.append(f"[{cur}][{i}:v]overlay=(W-w)/2:{title_y}[t]")
+        filtros.append(f"[{cur}][{i}:v]overlay=(W-w)/2:{title_y}:shortest=1[t]")
         cur = "t"
         i += 1
 
@@ -509,7 +543,12 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
 
     a_map = "0:a?"
     if trilha_modo == "100_musica":
-        inputs += ["-f", "lavfi", "-t", "300", "-i", "anullsrc=r=44100:cl=stereo"]
+        # O silêncio acompanha o clipe. Fixo em 300s ele virava o stream mais
+        # longo e ditava a duração do item; a trilha real entra depois, no
+        # vídeo final, via _adicionar_trilha_fundo.
+        dur_raw = _get_video_duration(raw)
+        dur_silencio = f"{dur_raw + 1.0:.3f}" if dur_raw else "300"
+        inputs += ["-f", "lavfi", "-t", dur_silencio, "-i", "anullsrc=r=44100:cl=stereo"]
         silent_idx = i
         i += 1
         if extra_audios:
