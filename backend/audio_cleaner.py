@@ -14,6 +14,7 @@ de musica, os dois vivem no mesmo stem. A ambiencia se recompoe depois com a
 trilha propria e os SFX de preset.
 """
 import os
+import subprocess
 import threading
 
 # Nome do modelo Demucs. htdemucs e o padrao (v4, hibrido tempo/espectro).
@@ -82,5 +83,93 @@ def separar_voz(wav_entrada: str, wav_saida: str) -> bool:
         if os.path.exists(parcial):
             try:
                 os.unlink(parcial)
+            except OSError:
+                pass
+
+
+def caminho_cache(dir_base: str, video_id: str, inicio_s: float, fim_s: float) -> str:
+    """
+    Caminho do wav de voz de um trecho. O trim entra no nome de proposito:
+    mudar o corte tem que gerar chave nova, senao o render reusaria a voz do
+    trecho antigo.
+
+    O sufixo `_voz.wav` e contrato com a limpeza de downloads em main.py, que
+    varre por esse padrao. Mudar aqui sem mudar la deixa wav orfao acumulando.
+    """
+    return os.path.join(dir_base, f"{video_id}_{inicio_s:.2f}_{fim_s:.2f}_voz.wav")
+
+
+def limpar_audio_do_video(video_path: str, wav_cache: str) -> bool:
+    """
+    Troca o audio de `video_path` por so a voz, no proprio arquivo.
+
+    `wav_cache` e onde a voz separada mora. Existindo, o modelo e pulado — e o
+    que faz re-render sair de graca depois da primeira vez.
+
+    O video e remuxado com -c:v copy: nao reencoda. Isso importa duas vezes —
+    imagem nao degrada a cada render, e o passo custa segundos em vez de
+    minutos.
+
+    Em qualquer falha devolve False e deixa `video_path` exatamente como
+    estava. Nunca um mp4 pela metade: quem chama vai abortar o render, e o
+    arquivo precisa continuar valido.
+    """
+    if not video_path or not os.path.exists(video_path):
+        print(f"[cleaner] video nao existe: {video_path}")
+        return False
+
+    if not os.path.exists(wav_cache):
+        bruto = wav_cache + ".bruto.wav"
+        try:
+            r = subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", video_path,
+                 "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "44100", bruto],
+                capture_output=True, timeout=120,
+            )
+            if r.returncode != 0 or not os.path.exists(bruto):
+                erro = r.stderr.decode("utf-8", errors="replace")[-300:]
+                print(f"[cleaner] nao extraiu o audio de "
+                      f"{os.path.basename(video_path)}: {erro}")
+                return False
+            if not separar_voz(bruto, wav_cache):
+                return False
+        except Exception as e:
+            print(f"[cleaner] erro extraindo audio: {e}")
+            return False
+        finally:
+            if os.path.exists(bruto):
+                try:
+                    os.unlink(bruto)
+                except OSError:
+                    pass
+    else:
+        print(f"[cleaner] cache: {os.path.basename(wav_cache)}")
+
+    # Sem -shortest de proposito: se a voz vier um tico mais curta, -shortest
+    # cortaria FRAMES DE VIDEO, encurtando o clipe e dessincronizando tudo que
+    # vem depois (intro, legenda, trilha). Sobra de silencio no fim e inofensiva.
+    saida = video_path + ".limpo.mp4"
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error",
+             "-i", video_path, "-i", wav_cache,
+             "-map", "0:v:0", "-map", "1:a:0",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+             "-ac", "2", "-ar", "44100", saida],
+            capture_output=True, timeout=180,
+        )
+        if r.returncode != 0:
+            erro = r.stderr.decode("utf-8", errors="replace")[-300:]
+            print(f"[cleaner] remux falhou (rc={r.returncode}): {erro}")
+            return False
+        os.replace(saida, video_path)
+        return True
+    except Exception as e:
+        print(f"[cleaner] erro no remux: {e}")
+        return False
+    finally:
+        if os.path.exists(saida):
+            try:
+                os.unlink(saida)
             except OSError:
                 pass

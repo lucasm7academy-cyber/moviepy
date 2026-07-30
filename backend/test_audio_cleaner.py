@@ -31,7 +31,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from audio_cleaner import separar_voz
+from audio_cleaner import limpar_audio_do_video, separar_voz
 from narration import PIPER_AVAILABLE, gerar_wav_titulo
 
 FFMPEG = r"C:/Users/78787/Documents/ffmpeg/bin/ffmpeg"
@@ -185,6 +185,84 @@ with open(lixo, "wb") as f:
 saida_lixo = os.path.join(tmp, "saida_lixo.wav")
 checa("arquivo corrompido retorna False", separar_voz(lixo, saida_lixo) is False)
 checa("arquivo corrompido nao deixa saida parcial", not os.path.exists(saida_lixo))
+
+# ══ limpar_audio_do_video: o que os pipelines de render chamam ════════════
+#
+# Substitui o audio do mp4 no lugar, com -c:v copy. Tres coisas tem que valer:
+# a musica sai, o VIDEO nao e reencodado (senao perde qualidade a cada render
+# e custa minutos), e falha nao pode destruir o arquivo de entrada.
+print("limpar_audio_do_video:")
+
+
+def md5_video(path):
+    """md5 so do bitstream de video, sem reencodar — prova se houve reencode."""
+    r = subprocess.run(
+        [FFMPEG, "-hide_banner", "-nostats", "-i", path,
+         "-map", "0:v", "-c", "copy", "-f", "md5", "-"],
+        capture_output=True,
+    )
+    return r.stdout.decode().strip()
+
+
+def monta_video(destino, wav_audio):
+    run([FFMPEG, "-y", "-loglevel", "error",
+         "-f", "lavfi", "-i", f"color=c=blue:s=320x180:r=30:d={dur_voz:.3f}",
+         "-i", wav_audio,
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+         "-b:a", "192k", "-ac", "2", "-ar", "44100", "-shortest", destino])
+
+
+video = os.path.join(tmp, "clipe.mp4")
+monta_video(video, mistura)
+
+v_md5_antes = md5_video(video)
+mus_video_antes = medir(video, FREQ_MUSICA)
+cache = os.path.join(tmp, "clipe_0.00_4.00_voz.wav")
+
+ok_video = limpar_audio_do_video(video, cache)
+checa("retorna True num mp4 valido", ok_video is True)
+
+if ok_video:
+    checa(f"musica cai >= {QUEDA_MUSICA_MIN_DB} dB no mp4",
+          mus_video_antes - medir(video, FREQ_MUSICA) >= QUEDA_MUSICA_MIN_DB,
+          f"(caiu {mus_video_antes - medir(video, FREQ_MUSICA):.2f} dB)")
+    checa("video NAO foi reencodado", md5_video(video) == v_md5_antes,
+          "(o bitstream mudou — perdeu o -c:v copy, cada render vai degradar "
+          "a imagem e custar minutos)")
+    checa("gravou o cache", os.path.exists(cache))
+
+# Cache: se o wav ja existe, o modelo tem que ser PULADO. Provo isso por
+# comportamento, sem mock: ponho um tom de 3000 Hz no cache e verifico que ele
+# aparece no video. Se o modelo tivesse rodado, 3000 Hz nao estaria la.
+print("cache:")
+video2 = os.path.join(tmp, "clipe2.mp4")
+monta_video(video2, mistura)
+cache_falso = os.path.join(tmp, "cache_plantado_voz.wav")
+run([FFMPEG, "-y", "-loglevel", "error",
+     "-f", "lavfi", "-i",
+     f"sine=frequency=3000:sample_rate=44100:duration={dur_voz:.3f}",
+     "-ac", "2", "-ar", "44100", cache_falso])
+
+checa("retorna True usando cache", limpar_audio_do_video(video2, cache_falso) is True)
+checa("usou o cache em vez de rodar o modelo", medir(video2, 3000) > -30.0,
+      f"(3000 Hz mediu {medir(video2, 3000):.2f} dB — o tom plantado no cache "
+      f"nao chegou no video, entao o cache foi ignorado e o modelo rodou)")
+
+# Falha nao pode destruir a entrada: video sem faixa de audio nenhuma.
+print("falha preserva a entrada:")
+video_mudo = os.path.join(tmp, "mudo.mp4")
+run([FFMPEG, "-y", "-loglevel", "error",
+     "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=2",
+     "-c:v", "libx264", "-pix_fmt", "yuv420p", video_mudo])
+md5_mudo_antes = md5_video(video_mudo)
+tam_mudo_antes = os.path.getsize(video_mudo)
+
+checa("video sem audio retorna False",
+      limpar_audio_do_video(video_mudo, os.path.join(tmp, "mudo_voz.wav")) is False)
+checa("video sem audio ficou intacto",
+      md5_video(video_mudo) == md5_mudo_antes
+      and os.path.getsize(video_mudo) == tam_mudo_antes,
+      "(a entrada foi corrompida numa falha — o render seguinte usaria lixo)")
 
 print()
 if FALHAS:
