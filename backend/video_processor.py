@@ -1745,10 +1745,15 @@ def _adicionar_trilha_fundo(video_path: str, musica_fundo: str, modo: str) -> bo
 
 def adicionar_cta_final_audio(video_path: str) -> bool:
     """
-    Adiciona no final do vídeo (sem legendas) o áudio CTA "já segue nois ai"
-    seguido pelo som de notificação (Plinnnn), misturando com o áudio original
-    do vídeo e abaixando o volume do áudio original nos últimos ~2.4s.
+    Adiciona no final do vídeo (sem legendas) o áudio CTA "já segue nois ai",
+    misturando com o áudio original do vídeo e abaixando o volume do áudio
+    original nos últimos ~2.4s.
     NÃO congela o frame final. Copia a stream de vídeo para máxima performance.
+
+    O sino de notificação (Plinnnn) que vinha depois da locução foi removido —
+    decisão do Lucas, fica só o áudio. `notificacao.MP3` continua no SFX_DIR e
+    segue disponível como som de hook e de transição (HOOK_SOM_OPCOES,
+    ranking_processor), então NÃO apague o arquivo.
     """
     from config import SFX_DIR
     cta_voice = os.path.join(SFX_DIR, "cta_segue_nois.mp3")
@@ -1758,9 +1763,6 @@ def adicionar_cta_final_audio(video_path: str) -> bool:
             cta_voice = alt
         else:
             return False
-    cta_bell = os.path.join(SFX_DIR, "notificacao.MP3")
-    if not os.path.exists(cta_bell):
-        return False
 
     tmpdir = os.path.dirname(video_path)
     out_mixed = video_path + ".cta.mp4"
@@ -1777,19 +1779,16 @@ def adicionar_cta_final_audio(video_path: str) -> bool:
         # O CTA dura 2.4s no total. O som começa em dur - 2.4s
         start_time = max(0.0, dur - 2.4)
         delay_ms = int(start_time * 1000)
-        bell_delay_ms = int((start_time + 1.15) * 1000)
 
         # Comando ffmpeg para mixar os áudios copiando o vídeo (-c:v copy)
         cmd_mix = [
             "ffmpeg", "-y", "-loglevel", "error",
             "-i", video_path,
             "-i", cta_voice,
-            "-i", cta_bell,
             "-filter_complex",
             f"[1:a]volume=2.2,adelay={delay_ms}|{delay_ms}[v];"
-            f"[2:a]volume=1.8,adelay={bell_delay_ms}|{bell_delay_ms}[b];"
             f"[0:a]volume=eval=frame:volume='if(gte(t,{start_time:.2f}),0.15,1.0)'[ad];"
-            f"[ad][v][b]amix=inputs=3:duration=first:dropout_transition=0:normalize=0[aout]",
+            f"[ad][v]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
             "-map", "0:v:0", "-map", "[aout]",
             "-c:v", "copy",
             "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "44100",
@@ -1798,7 +1797,7 @@ def adicionar_cta_final_audio(video_path: str) -> bool:
         res_run = subprocess.run(cmd_mix, capture_output=True, timeout=120)
         if res_run.returncode == 0 and os.path.exists(out_mixed):
             os.replace(out_mixed, video_path)
-            print("[CTA] Áudio final 'já segue nois ai + plinnn' mixado com sucesso!")
+            print("[CTA] Áudio final 'já segue nois ai' mixado com sucesso!")
             return True
         else:
             if res_run.stderr:
