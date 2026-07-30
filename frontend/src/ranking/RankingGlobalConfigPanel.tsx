@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Music, Volume2 } from 'lucide-react'
+import { Mic2, Music, Volume2 } from 'lucide-react'
 import { api, type Ranking, type OverlayInfo, type MusicItem, RANKING_QUANTIDADES, RANKING_TRANSICOES, RANKING_ESTILOS_LEGENDA } from '../api'
 
 interface Props {
@@ -65,6 +65,11 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
     { key: 'Azul', hex: '#3B82F6' },
     { key: 'Rosa', hex: '#FF2D95' },
   ]
+
+  // Espelha a regra do backend (ranking_processor.montar_item). No ranking o
+  // mute depende SÓ de trilha_modo, sem olhar trilha_fundo — diferente do
+  // pipeline de vídeo, onde os dois contam. Mesmo default '50_50' de lá.
+  const audioDoClipeUsado = (ranking.trilha_modo ?? '50_50') !== '100_musica'
 
   return (
     <div className="card p-4 space-y-4">
@@ -325,6 +330,36 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
                 </button>
               </div>
             )}
+
+            {/* Só a voz — FORA do condicional de trilha de propósito: remover a
+                música dos trechos faz sentido inclusive sem trilha própria, que
+                é justamente quando o áudio original vai puro pro vídeo. */}
+            <button
+              onClick={() => handleChange({ limpar_audio: !ranking.limpar_audio })}
+              disabled={!audioDoClipeUsado}
+              className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-md border transition-all ${
+                !audioDoClipeUsado
+                  ? 'bg-card2 border-border text-muted/40 cursor-not-allowed'
+                  : ranking.limpar_audio
+                    ? 'bg-accent/20 border-accent text-accent cursor-pointer'
+                    : 'bg-card2 border-border text-muted hover:text-white hover:border-muted cursor-pointer'
+              }`}
+              title={
+                audioDoClipeUsado
+                  ? 'Separa a voz dos trechos e joga a música original fora, para não '
+                    + 'tomar claim de copyright. Só a voz sobra — torcida, apito e '
+                    + 'ambiência vão junto com a música (não há como separar as duas). '
+                    + 'Custa ~3s de GPU por corte, e o ducking fica mais preciso.'
+                  : 'O modo 100% Música já muta o áudio dos trechos, então não há música '
+                    + 'nenhuma deles no vídeo final — limpar aqui só gastaria GPU.'
+              }
+            >
+              <Mic2 size={12} />
+              <span>Só a voz (remover música dos trechos)</span>
+              <span className="ml-auto text-[9px] uppercase tracking-wide">
+                {!audioDoClipeUsado ? '—' : ranking.limpar_audio ? 'ON' : 'OFF'}
+              </span>
+            </button>
           </div>
         </div>
       </div>

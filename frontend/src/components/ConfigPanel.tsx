@@ -41,7 +41,7 @@ const ESTILOS_LEGENDA: { key: string; label: string; desc: string }[] = [
 interface Props {
   video:    VideoItem | null
   overlays: OverlayInfo[]
-  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'voice'>>) => void
+  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'limpar_audio' | 'voice'>>) => void
   onRandomTitle: () => void
   onRandomHook?: () => void
   onOverlaysChanged?: () => void
@@ -296,6 +296,17 @@ export default function ConfigPanel({
   }
 
   const selectedVoice = video?.voice || 'padrao'
+
+  // Espelha _audio_do_clipe_e_usado no backend (video_processor.py). O áudio do
+  // clipe só é descartado quando há trilha própria E o modo é 100% Música; em
+  // todo o resto — inclusive "Sem música de fundo" — ele entra a 100%. Se
+  // divergir do backend, o botão aparece habilitado onde não faz nada (ou
+  // desabilitado onde era necessário).
+  const audioDoClipeUsado = !(
+    video.musica_fundo &&
+    video.musica_fundo !== 'none' &&
+    (video.musica_modo ?? '100_musica') === '100_musica'
+  )
 
   return (
     <div className="card p-4 space-y-3">
@@ -833,6 +844,37 @@ export default function ConfigPanel({
               </button>
             </div>
           )}
+
+          {/* Só a voz — FORA do condicional de música de propósito: remover a
+              música do clipe faz sentido inclusive com "Sem música de fundo",
+              que é justamente o caso em que o áudio original vai puro pro
+              vídeo. */}
+          <button
+            onClick={() => onChange({ limpar_audio: !video.limpar_audio })}
+            disabled={!audioDoClipeUsado}
+            className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-md border transition-all ${
+              !audioDoClipeUsado
+                ? 'bg-card2 border-border text-muted/40 cursor-not-allowed'
+                : video.limpar_audio
+                  ? 'bg-accent/20 border-accent text-accent cursor-pointer'
+                  : 'bg-card2 border-border text-muted hover:text-white hover:border-muted cursor-pointer'
+            }`}
+            title={
+              audioDoClipeUsado
+                ? 'Separa a voz do clipe e joga a música original fora, para não tomar '
+                  + 'claim de copyright. Só a voz sobra — torcida, apito e ambiência vão '
+                  + 'junto com a música (não há como separar as duas). Custa ~3s de GPU '
+                  + 'por corte, e o ducking fica mais preciso com a voz limpa.'
+                : 'O modo 100% Música já muta o áudio do clipe, então não há música '
+                  + 'nenhuma dele no vídeo final — limpar aqui só gastaria GPU.'
+            }
+          >
+            <Mic2 size={12} />
+            <span>Só a voz (remover música do clipe)</span>
+            <span className="ml-auto text-[9px] uppercase tracking-wide">
+              {!audioDoClipeUsado ? '—' : video.limpar_audio ? 'ON' : 'OFF'}
+            </span>
+          </button>
         </div>
       </div>
 
