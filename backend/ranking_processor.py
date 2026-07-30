@@ -337,7 +337,12 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     print(f"   ├─ [Fase 1/4 - Download] ✔️ Trecho baixado com sucesso.")
 
     # ── Limpeza de áudio: tira a música com copyright do trecho ─────────────
-    if ranking.get("limpar_audio"):
+    # A regra do ranking é mais simples que a do pipeline de vídeo: aqui o mute
+    # depende SÓ de trilha_modo (linha 499-500), sem olhar trilha_fundo. No modo
+    # 100_musica o áudio do item já vem em 0.0, então limpar seria GPU jogada
+    # fora. Mesmo default do `.get` de lá, de propósito.
+    if (ranking.get("limpar_audio")
+            and ranking.get("trilha_modo", "50_50") != "100_musica"):
         # NÃO limpa `raw` no lugar. baixar_trecho cacheia por caminho e reusa o
         # arquivo entre renders (linha 70): limpar ali deixaria o trecho
         # permanentemente sem música, e desligar o toggle depois continuaria

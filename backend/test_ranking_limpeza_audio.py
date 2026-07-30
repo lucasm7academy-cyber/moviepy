@@ -130,6 +130,17 @@ copia = chamadas[0] if chamadas else None
 if copia and os.path.exists(copia):
     os.unlink(copia)
 
+# ── Toggle ligado mas modo 100_musica: nao gasta GPU ───────────────────────
+# No modo 100_musica o audio do item entra em 0.0 (ranking_processor:500), ou
+# seja a musica do clipe nao chega no video de jeito nenhum. Limpar ali seria
+# ~3s de GPU por corte para jogar o resultado no lixo.
+print("limpar_audio ligado mas trilha_modo=100_musica:")
+erro = roda({**BASE, "trilha_modo": "100_musica", "limpar_audio": True}, True)
+checa("nao chama o cleaner", chamadas == [],
+      f"(chamou com {chamadas} — o audio do item ja vem mudo nesse modo)")
+checa("segue o render normalmente", isinstance(erro, ParouAqui),
+      f"(saiu {type(erro).__name__}: {erro})")
+
 # ── Toggle ligado e limpeza falha: aborta com mensagem util ────────────────
 print("limpar_audio ligado, limpeza FALHA:")
 erro = roda({**BASE, "limpar_audio": True}, False)
