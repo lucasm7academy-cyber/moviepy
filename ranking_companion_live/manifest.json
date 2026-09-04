@@ -33,7 +33,15 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["content/inline.js"],
+      "resources": [
+        "content/inline.js",
+        "sidepanel/sidepanel.html",
+        "sidepanel/sidepanel.js",
+        "sidepanel/sidepanel.css",
+        "icons/icon-128.png",
+        "fonts/DejaVuSans-Bold.ttf",
+        "fonts/Caveat-Bold.ttf"
+      ],
       "matches": ["https://*.youtube.com/*", "https://youtu.be/*"]
     }
   ],

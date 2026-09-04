@@ -25,12 +25,8 @@ services:
   #   volumes:
   #     - ./downloads:/app/downloads
   #     - ./clips:/app/clips
-  #     - ./overlay1.png:/app/overlay1.png:ro
-  #     - ./overlay2.png:/app/overlay2.png:ro
-  #     - ./overlay3.png:/app/overlay3.png:ro
-  #     - ./overlay4.png:/app/overlay4.png:ro
-  #     - ./overlay5.png:/app/overlay5.png:ro
-  #     - ./DejaVuSans-Bold.ttf:/app/DejaVuSans-Bold.ttf:ro
+  #     - ./assets/overlays:/app/assets/overlays:ro
+  #     - ./assets/fonts:/app/assets/fonts:ro
   #     - ./usados.txt:/app/usados.txt
   #   deploy:
   #     resources:

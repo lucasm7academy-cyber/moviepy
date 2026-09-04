@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from config import (
     OUTPUT_DIR, DOWNLOAD_DIR, OVERLAYS, TITULOS_PADRAO, ROOT, overlay_path,
+    OVERLAYS_DIR,
     FONTS, FONT_DEFAULT, FILTROS, FILTRO_DEFAULT,
     TITLE_Y_DEFAULT, TITLE_Y_MIN, TITLE_Y_MAX,
     VIDEO_Y_DEFAULT, VIDEO_Y_MIN, VIDEO_Y_MAX,
@@ -887,7 +888,7 @@ async def upload_overlay(file: UploadFile = File(...)):
 
     key = _next_overlay_key()
     dest = overlay_path(key)
-    os.makedirs(ROOT, exist_ok=True)
+    os.makedirs(OVERLAYS_DIR, exist_ok=True)
     with open(dest, "wb") as f:
         f.write(data)
 

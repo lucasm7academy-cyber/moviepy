@@ -25,6 +25,8 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
+import config
+
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -146,6 +148,18 @@ def status() -> dict:
     }
 
 
+def _pular_upload(local_path: str | os.PathLike,
+                  nome_remoto: Optional[str] = None) -> dict:
+    """Retorna o dicionário de "upload" vazio quando o Drive está congelado."""
+    local = Path(local_path)
+    _safe_print(f"[drive] upload CONGELADO — {local.name} ficou só local")
+    return {
+        "file_id":       None,
+        "web_view_link": "",
+        "name":          nome_remoto or local.name,
+    }
+
+
 def upload(local_path: str | os.PathLike,
            nome_remoto: Optional[str] = None) -> dict:
     """
@@ -153,6 +167,8 @@ def upload(local_path: str | os.PathLike,
     Retorna {"file_id": str, "web_view_link": str, "name": str}.
     Lança em caso de falha — chamador decide retry/cleanup.
     """
+    if not config.DRIVE_UPLOAD_ENABLED:
+        return _pular_upload(local_path, nome_remoto)
     return _upload_para_pasta(local_path, _garantir_pasta(), nome_remoto)
 
 
@@ -160,6 +176,8 @@ def upload_para(dest_folder_id: str,
                 local_path: str | os.PathLike,
                 nome_remoto: Optional[str] = None) -> dict:
     """Upload para uma pasta específica (pelo ID do Drive)."""
+    if not config.DRIVE_UPLOAD_ENABLED:
+        return _pular_upload(local_path, nome_remoto)
     return _upload_para_pasta(local_path, dest_folder_id, nome_remoto)
 
 
@@ -169,6 +187,15 @@ def _upload_para_pasta(local_path: str | os.PathLike,
     local = Path(local_path)
     if not local.exists():
         raise FileNotFoundError(f"arquivo local inexistente: {local}")
+
+    # Congelado: upload ao Drive desligado — só salva local, não sobe nada.
+    if not config.DRIVE_UPLOAD_ENABLED:
+        _safe_print(f"[drive] upload CONGELADO — {local.name} ficou só local")
+        return {
+            "file_id":       None,
+            "web_view_link": "",
+            "name":          nome_remoto or local.name,
+        }
 
     svc = _service_singleton()
 

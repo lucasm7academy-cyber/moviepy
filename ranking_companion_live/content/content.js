@@ -262,4 +262,89 @@
   } catch (err) {
     console.warn("MoviePy CS: erro ao injetar inline.js", err);
   }
+
+  // ── Painel embutido na página (lateral direita, sobre os sugeridos) ────────
+  var EMBED_PREFIX = "rank";
+  var embedOpen = false;
+  var embedWrap = null;
+  var embedToggle = null;
+
+  function _embedStyles() {
+    var s = document.createElement("style");
+    s.id = "__mp_" + EMBED_PREFIX + "_embed_style";
+    s.textContent =
+      "#__mp_" + EMBED_PREFIX + "_embed_toggle{" +
+      "position:fixed;right:0;top:42%;z-index:9999998;" +
+      "background:#FFD400;color:#000;border:none;padding:12px 8px;" +
+      "border-radius:8px 0 0 8px;font:bold 12px/1.2 'Segoe UI',Arial,sans-serif;" +
+      "cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35);writing-mode:vertical-rl;" +
+      "letter-spacing:1px;user-select:none;}" +
+      "#__mp_" + EMBED_PREFIX + "_embed_toggle:hover{background:#fff0a0;}" +
+      "#__mp_" + EMBED_PREFIX + "_embed{position:fixed;top:56px;right:0;bottom:0;" +
+      "width:400px;max-width:100vw;z-index:9999997;display:none;flex-direction:column;" +
+      "background:#0d0d14;border-left:1px solid #333;box-shadow:-8px 0 30px rgba(0,0,0,.5);}" +
+      "#__mp_" + EMBED_PREFIX + "_embed.open{display:flex;}" +
+      "#__mp_" + EMBED_PREFIX + "_embed_close{position:absolute;top:8px;right:10px;z-index:2;" +
+      "background:#111;color:#fff;border:1px solid #444;border-radius:6px;width:28px;height:28px;" +
+      "font:14px Arial;cursor:pointer;}" +
+      "#__mp_" + EMBED_PREFIX + "_embed_close:hover{background:#333;}" +
+      "#__mp_" + EMBED_PREFIX + "_embed_frame{flex:1;border:none;width:100%;background:#0d0d14;}" +
+      "@media(max-width:700px){#__mp_" + EMBED_PREFIX + "_embed{top:auto;left:0;right:0;bottom:0;" +
+      "height:70vh;width:100vw;border-left:none;border-top:1px solid #333;box-shadow:0 -8px 30px rgba(0,0,0,.5);}}";
+    document.head.appendChild(s);
+  }
+
+  function _ensureEmbedFrame() {
+    var frame = embedWrap.querySelector("iframe");
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.id = "__mp_" + EMBED_PREFIX + "_embed_frame";
+      frame.src = chrome.runtime.getURL("sidepanel/sidepanel.html");
+      frame.setAttribute("allow", "clipboard-write");
+      embedWrap.appendChild(frame);
+    }
+  }
+
+  function openEmbed() {
+    if (!embedWrap) {
+      embedWrap = document.createElement("div");
+      embedWrap.id = "__mp_" + EMBED_PREFIX + "_embed";
+      var closeBtn = document.createElement("button");
+      closeBtn.id = "__mp_" + EMBED_PREFIX + "_embed_close";
+      closeBtn.textContent = "✕";
+      closeBtn.title = "Fechar painel";
+      closeBtn.addEventListener("click", closeEmbed);
+      embedWrap.appendChild(closeBtn);
+      appendToBody(embedWrap);
+    }
+    _ensureEmbedFrame();
+    embedWrap.classList.add("open");
+    embedOpen = true;
+    if (embedToggle) embedToggle.textContent = "MP RANKING ✕";
+  }
+
+  function closeEmbed() {
+    if (embedWrap) {
+      var frame = embedWrap.querySelector("iframe");
+      if (frame) frame.remove();
+      embedWrap.classList.remove("open");
+    }
+    embedOpen = false;
+    if (embedToggle) embedToggle.textContent = "MP RANKING";
+  }
+
+  function buildEmbedToggle() {
+    if (embedToggle) return;
+    embedToggle = document.createElement("div");
+    embedToggle.id = "__mp_" + EMBED_PREFIX + "_embed_toggle";
+    embedToggle.textContent = "MP RANKING";
+    embedToggle.title = "Abrir/fechar painel MoviePy na página";
+    embedToggle.addEventListener("click", function () {
+      if (embedOpen) closeEmbed(); else openEmbed();
+    });
+    appendToBody(embedToggle);
+  }
+
+  _embedStyles();
+  buildEmbedToggle();
 })();

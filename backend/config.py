@@ -29,6 +29,15 @@ RANKING_TITLE_WIDTH_RATIO = 0.96
 # texto por linha: 1016px úteis / 78px = 13.0 "em" contra os 11.7 de antes,
 # +14% de caracteres. "OS MELHORES MOMENTOS" passou a caber em uma linha.
 RANKING_TITLE_FONT_SIZE = 78
+# Passo vertical de cada linha da lista lateral do ranking (px sobre 1920 altura).
+# Espelha o preview da extensão: `.live-preview-item` usa 4.28cqw e o número
+# dentro dele é 1.2em com line-height 1.2, então a linha mede 1.44 × 4.28cqw;
+# `.live-preview-items-list` separa em 7.89cqw. Total 14.05% da largura = 152px.
+# Era 210, calibrado no preview antigo de 225×400, que media em px absolutos: no
+# painel largo (304×540) o preview mostrava 7.91% da altura e o vídeo desenhava
+# 10.94%. Mexer aqui pede o mesmo ajuste em ranking_companion_live/sidepanel/
+# sidepanel.css — backend/test_ranking_espacamento.py cobra os dois juntos.
+RANKING_ITEM_LINE_H = 152
 TITLE_Y_OFFSET   = 330
 
 # Altura do título (slider no front). Maior = mais baixo na imagem.
@@ -50,15 +59,22 @@ def _root() -> str:
     """Retorna a pasta raiz do projeto independente de onde está rodando."""
     # Sobe um nível a partir de backend/ — funciona sempre
     candidate = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-    # Dentro do Docker o projeto está em /app/ — verifica pelo overlay
+    # Dentro do Docker o projeto está em /app/ — verifica por um arquivo do
+    # próprio backend que sempre existe lá (config.py). O antigo marcador
+    # overlay1.png saiu da raiz quando os overlays foram para assets/overlays.
     docker_root = "/app"
-    if os.path.exists(os.path.join(docker_root, "overlay1.png")):
+    if os.path.exists(os.path.join(docker_root, "config.py")):
         return docker_root
     return candidate
 
 ROOT = _root()
 
-FONT_PATH    = os.path.join(ROOT, "DejaVuSans-Bold.ttf")
+# ── Assets (overlays e fontes) ────────────────────────────────────────────────
+ASSETS_DIR  = os.path.join(ROOT, "assets")
+OVERLAYS_DIR = os.path.join(ASSETS_DIR, "overlays")
+FONTS_DIR    = os.path.join(ASSETS_DIR, "fonts")
+
+FONT_PATH    = os.path.join(FONTS_DIR, "DejaVuSans-Bold.ttf")
 OUTPUT_DIR   = os.path.join(ROOT, "clips")
 DOWNLOAD_DIR = os.path.join(ROOT, "downloads")
 FRAMES_DIR   = os.path.join(ROOT, "frames")   # cache de frames pro preview
@@ -99,7 +115,7 @@ FONT_DEFAULT = "Padrão"
 def font_path(label: str) -> str:
     """Caminho absoluto da fonte pelo label; cai no padrão se não existir."""
     nome = FONTS.get(label, FONTS[FONT_DEFAULT])
-    caminho = os.path.join(ROOT, nome)
+    caminho = os.path.join(FONTS_DIR, nome)
     return caminho if os.path.exists(caminho) else FONT_PATH
 
 # Filtros de vídeo (aplicados no vídeo, abaixo da máscara/overlay).
@@ -140,18 +156,18 @@ Y_PRESETS = {
 import re as _re
 
 def overlay_path(key: str) -> str:
-    """Caminho absoluto do overlayN.png na raiz do projeto (existindo ou não)."""
-    return os.path.join(ROOT, f"overlay{key}.png")
+    """Caminho absoluto do overlayN.png em assets/overlays (existindo ou não)."""
+    return os.path.join(OVERLAYS_DIR, f"overlay{key}.png")
 
 
 def _list_overlay_keys() -> list[str]:
     """Lista (ordenada numericamente) das chaves de overlays disponíveis no disco."""
     keys: list[str] = []
-    if not os.path.isdir(ROOT):
+    if not os.path.isdir(OVERLAYS_DIR):
         return keys
     pat = _re.compile(r"^overlay(\d+)\.png$", _re.IGNORECASE)
-    for name in os.listdir(ROOT):
-        full = os.path.join(ROOT, name)
+    for name in os.listdir(OVERLAYS_DIR):
+        full = os.path.join(OVERLAYS_DIR, name)
         if not os.path.isfile(full):
             continue
         m = pat.match(name)
@@ -164,8 +180,9 @@ def _list_overlay_keys() -> list[str]:
 class _OverlaysProxy:
     """Compatível com o uso atual: OVERLAYS.get(key), OVERLAYS.items(), iter(OVERLAYS).
 
-    Resolve a lista de overlays em runtime, escaneando overlay*.png na raiz.
-    Assim, adicionar/remover arquivos reflete imediatamente sem reiniciar o app.
+    Resolve a lista de overlays em runtime, escaneando overlay*.png em
+    assets/overlays. Assim, adicionar/remover arquivos reflete imediatamente
+    sem reiniciar o app.
     """
 
     def get(self, key, default=None):
@@ -451,4 +468,9 @@ RANKING_TARGET_LUFS       = -13.0          # normalização de loudness (loudnor
 # o vídeo inteiro no fim do render.
 RANKING_NORMALIZAR_AUDIO_FINAL = False
 RANKING_FPS               = 30
+
+# ── Upload para Google Drive ─────────────────────────────────────────────────
+# CONGELADO a pedido do Lucas: os vídeos NÃO são mais enviados ao Drive, só
+# ficam salvos na pasta local (clips/). Volte para True para religar o upload.
+DRIVE_UPLOAD_ENABLED = False
 
