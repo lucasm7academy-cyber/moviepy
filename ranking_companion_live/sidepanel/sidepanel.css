@@ -890,18 +890,23 @@ input.input-readonly {
   pointer-events: none;
   text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0px 1px 0 #000, 1px 0px 0 #000, 0px -1px 0 #000, -1px 0px 0 #000, 0px 2px 2px rgba(0,0,0,0.8);
 }
+/* Espelha a lista lateral do vídeo (RANKING_ITEM_LINE_H em config.py): o número
+   é 1.2em com line-height 1.2, então cada linha mede 1.44 × 4.28cqw, e o gap
+   fecha o passo em 14.05% da largura = 152px sobre 1080. Em cqw isso vale para
+   qualquer largura de painel — com px o painel largo mostrava os itens 28% mais
+   juntos do que o vídeo desenhava. */
 .live-preview-items-list {
   position: absolute;
   left: 6%;
   width: 80%;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 7.89cqw;
   z-index: 5;
   pointer-events: none;
 }
 .live-preview-item {
-  font-size: 9.5px;
+  font-size: 4.28cqw;
   font-weight: 900;
   text-align: left;
   line-height: 1.2;
@@ -983,12 +988,9 @@ input.input-readonly {
     height: 540px !important;
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.8), 0 0 20px rgba(139, 92, 246, 0.25);
   }
-  .live-preview-item {
-    font-size: 13px !important;
-  }
-  .live-preview-items-list {
-    gap: 24px !important;
-  }
+  /* Sem override de font-size/gap aqui: o cqw da regra base já acompanha o
+     preview maior. Os 13px/24px que ficavam neste bloco eram justamente o que
+     descolava o preview do vídeo. */
 }
 
 /* ── Drag & Drop States for Position Cards ── */

@@ -35,12 +35,8 @@
     .live-preview-title {
       font-size: 18px !important;
     }
-    .live-preview-item {
-      font-size: 13px !important;
-    }
-    .live-preview-items-list {
-      gap: 24px !important;
-    }
+    /* font-size do item e gap da lista ficam na folha base, em cqw, para o
+       preview prometer o mesmo espaçamento que o vídeo desenha. */
   </style>
 </head>
 <body>
@@ -57,7 +53,7 @@
       <!-- General Title -->
       <div id="livePreviewTitle" class="live-preview-title" style="font-size: 13px;"></div>
       <!-- Rankings Item List Overlay -->
-      <div id="livePreviewItemsList" class="live-preview-items-list" style="gap: 16px;"></div>
+      <div id="livePreviewItemsList" class="live-preview-items-list"></div>
     </div>
   </div>
   <script src="preview.js"></script>

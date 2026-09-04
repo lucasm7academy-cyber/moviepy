@@ -1,4 +1,4 @@
-import { Trash2, ExternalLink, Play, XCircle, BarChart3, Cloud, RefreshCw } from 'lucide-react'
+import { Trash2, Play, XCircle, BarChart3, Cloud, RefreshCw } from 'lucide-react'
 import type { Ranking } from '../api'
 import { api } from '../api'
 
@@ -42,34 +42,56 @@ export default function RankingList({ rankings, selectedId, onSelect, onDelete, 
     catch (e) { alert(`Erro: ${e}`) }
   }
 
+  // Recria o "RANKING MELHORES JOGADAS DA SEMANA" exatamente como foi
+  // processado em 28/07/2026 — mesmo link, mesmos cortes, mesma trilha em
+  // 100_musica. Era essa combinação que estourava a duração (cada item ia a
+  // 300s e o vídeo saía com 29:56), então o preset serve de teste de
+  // regressão: se voltar a render em ~1min30, a correção segue de pé.
+  const TESTE_ITENS = [
+    { titulo_item: 'Nível Deus', trim_inicio_s: 197.7, trim_fim_s: 232.0, transicao_sfx: 'camera' },
+    { titulo_item: 'Fake',       trim_inicio_s: 188.0, trim_fim_s: 197.1, transicao_sfx: 'whoosh' },
+    { titulo_item: 'Combo',      trim_inicio_s: 406.9, trim_fim_s: 418.4, transicao_sfx: 'click'  },
+    { titulo_item: 'Legend',     trim_inicio_s: 424.8, trim_fim_s: 439.6, transicao_sfx: 'click'  },
+    { titulo_item: 'Danger',     trim_inicio_s: 458.0, trim_fim_s: 468.2, transicao_sfx: 'click'  },
+    { titulo_item: 'No Way',     trim_inicio_s: 309.4, trim_fim_s: 317.8, transicao_sfx: 'camera' },
+  ]
+  const TESTE_LINK = 'https://www.youtube.com/watch?v=0m3O1TYzJE0&t=199s'
+
   const handleTestPreset = async () => {
     try {
-      // 1. Create empty ranking
       const rk = await api.createRanking()
-      
-      // 2. Update with global preset data
+
       await api.updateRanking(rk.id, {
-        titulo_geral: 'top 03',
-        quantidade: 3,
+        titulo_geral: 'RANKING MELHORES\nJOGADAS DA SEMANA',
+        quantidade: TESTE_ITENS.length,
+        ordem: 'decrescente',
+        overlay: '3',
+        transicao_tipo: 'fade_preto',
+        transicao_sfx: 'camera',
+        trilha_fundo: 'MXZI_Montagem_Toma.mp3',
+        trilha_modo: '100_musica',
+        title_y: 220,
         font: 'Padrão',
-        overlay: '2'
+        cor_titulo: 'Amarelo',
+        titulo_borda: true,
+        itens_y: 670,
+        esquema_cores: 'colorido',
+        layout_modo: 'horizontal',
       })
-      
-      // 3. Update items
-      const links = [
-        'https://www.youtube.com/shorts/Y2M5VeTJQz0',
-        'https://www.youtube.com/shorts/uXm_oao5kRc',
-        'https://www.youtube.com/shorts/Y2M5VeTJQz0'
-      ]
-      const titles = ['Primeiro', 'Segundo', 'Terceiro']
-      
-      for (let i = 1; i <= 3; i++) {
-        await api.setRankingItem(rk.id, i, {
-          link: links[i-1],
-          titulo: titles[i-1]
+
+      // Sequencial de propósito: definir_item consulta a duração do link no
+      // YouTube, e disparar as seis em paralelo derruba a resposta.
+      for (let i = 0; i < TESTE_ITENS.length; i++) {
+        await api.setRankingItem(rk.id, i + 1, {
+          link: TESTE_LINK,
+          video_y: 150,
+          filtro: 'Nenhum',
+          transicao_tipo: 'fade_preto',
+          ...TESTE_ITENS[i],
         })
       }
-      
+
+      await api.queueRanking(rk.id)
       onRefresh()
       onSelect(rk.id)
     } catch (e) {
@@ -86,7 +108,7 @@ export default function RankingList({ rankings, selectedId, onSelect, onDelete, 
         )}
       </span>
       <div className="flex items-center gap-2">
-        <button onClick={handleTestPreset} className="text-accent hover:text-white transition-colors cursor-pointer text-xs bg-accent/10 px-2 py-1 rounded" title="Criar Preset de Teste">
+        <button onClick={handleTestPreset} className="text-accent hover:text-white transition-colors cursor-pointer text-xs bg-accent/10 px-2 py-1 rounded" title="Recria 'MELHORES JOGADAS DA SEMANA' (6 itens, trilha 100% música) e já enfileira — teste de regressão da duração">
           TESTE
         </button>
         <button onClick={onRefresh} className="text-muted hover:text-white transition-colors cursor-pointer" title="Atualizar">
