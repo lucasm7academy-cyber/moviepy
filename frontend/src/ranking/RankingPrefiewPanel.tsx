@@ -188,7 +188,7 @@ export default function RankingPreviewPanel({ ranking, activeItem, overlays, onI
 
             {/* Lista Lateral Fictícia para o Preview */}
             <div 
-              className="absolute left-[6%] w-[80%] flex flex-col gap-3 pointer-events-none opacity-90 transition-all duration-150"
+              className="absolute left-[3.7%] w-[80%] flex flex-col gap-3 pointer-events-none opacity-90 transition-all duration-150"
               style={{ top: `${(ranking.itens_y ?? 538) / 19.2}%` }}
             >
               {(() => {

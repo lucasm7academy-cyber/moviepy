@@ -38,6 +38,10 @@ RANKING_TITLE_FONT_SIZE = 78
 # 10.94%. Mexer aqui pede o mesmo ajuste em ranking_companion_live/sidepanel/
 # sidepanel.css — backend/test_ranking_espacamento.py cobra os dois juntos.
 RANKING_ITEM_LINE_H = 152
+# Posição horizontal da lista lateral do ranking (px sobre 1080 largura).
+# 40px ≈ 3.7% da largura (antes 65px ≈ 6.0%), aproximando a lista da borda lateral
+# com margem de respiro segura sem encostar na parede.
+RANKING_ITEM_X_OFFSET = 40
 TITLE_Y_OFFSET   = 330
 
 # Altura do título (slider no front). Maior = mais baixo na imagem.

@@ -893,7 +893,7 @@ input.input-readonly {
 }
 .live-preview-items-list {
   position: absolute;
-  left: 6%;
+  left: 3.7%;
   width: 80%;
   display: flex;
   flex-direction: column;

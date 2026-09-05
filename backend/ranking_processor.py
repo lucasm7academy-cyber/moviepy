@@ -146,7 +146,7 @@ def _render_side_list_png(ranking: dict, current_posicao: int) -> str | None:
     try:
         import tempfile
         from PIL import Image, ImageDraw, ImageFont
-        from config import FONT_DEFAULT, font_path
+        from config import FONT_DEFAULT, font_path, RANKING_ITEM_X_OFFSET
         
         fd, path = tempfile.mkstemp(suffix=".png", prefix="rk_sidelist_", dir=_rank_tmp_dir())
         os.close(fd)
@@ -166,7 +166,7 @@ def _render_side_list_png(ranking: dict, current_posicao: int) -> str | None:
         
         # Medidas equivalentes ao frontend:
         y_offset = int(ranking.get("itens_y") or 820)
-        x_offset = 65
+        x_offset = int(ranking.get("itens_x") or RANKING_ITEM_X_OFFSET)
         line_height = RANKING_ITEM_LINE_H
         
         font_file = font_path(ranking.get("font", FONT_DEFAULT))
@@ -680,7 +680,7 @@ def aplicar_transicao(clip_a: str, clip_b: str, tipo: str, sfx_path: str | None)
 
     # Mapeamento do tipo para o xfade do FFmpeg (tipo_transicao, duracao_segundos)
     mapping = {
-        "fade_preto": ("fade_preto", 0.8),
+        "fade_preto": ("fade_preto", 0.2),
         "slide_up": ("slideup", 0.5),
         "slide_left": ("slideleft", 0.5),
     }
@@ -700,7 +700,7 @@ def aplicar_transicao(clip_a: str, clip_b: str, tipo: str, sfx_path: str | None)
 
     if xfade_type == "fade_preto":
         # Para evitar qualquer desync de áudio/vídeo e garantir que o item anterior termine de forma abrupta e limpa,
-        # cortamos o final do clipe anterior (dur_a - dur_s) e concatenamos com o clipe seguinte (que entra com fade-in de 0.8s)
+        # cortamos o final do clipe anterior (dur_a - dur_s) e concatenamos com o clipe seguinte (que entra com fade-in de 0.2s)
         offset = dur_a - dur_s
         cmd = [
             "ffmpeg", "-y", "-loglevel", "error",
@@ -834,11 +834,11 @@ def concatenar_ranking(item_paths: list[str], itens_ordenados: list[dict], globa
             return None
 
         if sfx_file and os.path.exists(sfx_file):
-            # Para fade_preto, a tela corta para o preto no início da transição (dur_before - 0.8).
-            # Portanto, todos os efeitos sonoros devem tocar exatamente no início (dur_before - 0.8).
+            # Para fade_preto, a tela corta para o preto no início da transição (dur_before - 0.2).
+            # Portanto, todos os efeitos sonoros devem tocar exatamente no início (dur_before - 0.2).
             # Para slides, o movimento começa em (dur_before - 0.5) e o corte central ocorre em (dur_before - 0.25).
             if tipo_trans == "fade_preto":
-                sfx_delay_s = max(0.0, dur_before - 0.8)
+                sfx_delay_s = max(0.0, dur_before - 0.2)
             else:
                 # slide_up ou slide_left
                 transition_start_s = max(0.0, dur_before - 0.5)
@@ -1124,7 +1124,7 @@ def montar_ranking(ranking: dict, emit) -> str | None:
                 
             entry_offset = 0.0
             if tipo_trans_first and tipo_trans_first != "none":
-                dur_s = 0.8 if tipo_trans_first == "fade_preto" else 0.5
+                dur_s = 0.2 if tipo_trans_first == "fade_preto" else 0.5
                 dur_black = dur_s + 0.1
                 entry_offset = dur_black - dur_s
                 current_time = entry_offset
@@ -1138,7 +1138,7 @@ def montar_ranking(ranking: dict, emit) -> str | None:
                     if not tipo_trans or tipo_trans == "default":
                         tipo_trans = ranking.get("transicao_tipo", "flash")
                     if tipo_trans and tipo_trans != "none":
-                        transition_out_s = 0.8 if tipo_trans == "fade_preto" else 0.5
+                        transition_out_s = 0.2 if tipo_trans == "fade_preto" else 0.5
                 
                 end_time = current_time + dur - (transition_out_s / 2)
                 timings.append((current_time, end_time))
