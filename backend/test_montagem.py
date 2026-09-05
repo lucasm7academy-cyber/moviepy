@@ -113,8 +113,8 @@ mt["itens"][2]["video_y"] = 0
 mt["itens"][2]["filtro"] = "Nenhum"
 
 primeiro = main.criar_ranking(CreateRankingRequest(titulo_geral="z", tipo="montagem"))
-checa("primeiro corte de uma montagem vazia nasce centralizado",
-      main.adicionar_item(primeiro["id"])["video_y"] == 0)
+checa("primeiro corte de uma montagem vazia nasce no default do preview (150)",
+      main.adicionar_item(primeiro["id"])["video_y"] == 150)
 main.lista_rankings.remove(primeiro)
 
 for it, titulo in zip(mt["itens"], ["primeiro", "segundo", "terceiro"]):

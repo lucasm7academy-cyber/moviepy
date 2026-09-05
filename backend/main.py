@@ -1053,11 +1053,15 @@ def _novo_item_ranking(posicao: int, modelo: dict | None = None) -> dict:
     nascia centralizado e você reajustava a altura um por um — e o primeiro,
     que é salvo no mesmo Enter que o cria, ficava com a altura errada no vídeo.
     Herdar não é o mesmo que travar: o corte novo segue editável.
+
+    O default de video_y é VIDEO_Y_DEFAULT (150), não 0: é o mesmo 150 que o
+    painel já mostrava no slider e desenhava no preview. Antes o corte nascia
+    com 0 salvo no backend, o preview prometia 150 — e o vídeo saía centralizado.
     """
     return {
         "posicao": posicao, "link": "", "duracao_original_s": None,
         "trim_inicio_s": 0.0, "trim_fim_s": 0.0, "titulo_item": "",
-        "video_y": (modelo or {}).get("video_y", 0),
+        "video_y": (modelo or {}).get("video_y", VIDEO_Y_DEFAULT),
         "overlay": None,
         "filtro": (modelo or {}).get("filtro", "Nenhum"),
         "narracao_texto": None, "thumb_cache": None, "status_link": "verificando",

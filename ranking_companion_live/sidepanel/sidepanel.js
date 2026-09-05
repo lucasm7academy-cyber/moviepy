@@ -1832,10 +1832,11 @@ async function updateActiveTabInfo(force = false) {
       fetchVideoDurationAndSetupSlider(url);
     }
 
-    if (!videoYInput.value || videoYInput.value === "0") {
-      videoYInput.value = 150;
-      videoYVal.textContent = "150px";
-    }
+    // O slider mostra o valor REAL salvo no item (populateFormWithItem cuida
+    // disso). Antes havia aqui um "se 0, mostra 150" que fazia o preview
+    // prometer uma posição que o render não entregava — o vídeo saía
+    // centralizado enquanto o painel mostrava mais baixo. Cortes novos
+    // agora nascem com video_y=150 no backend, então o hack não é preciso.
 
     const videoId = extractVideoId(url);
     if (isYouTube && videoId) {

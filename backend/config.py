@@ -80,6 +80,22 @@ DOWNLOAD_DIR = os.path.join(ROOT, "downloads")
 FRAMES_DIR   = os.path.join(ROOT, "frames")   # cache de frames pro preview
 COOKIES_FILE = os.path.join(ROOT, "cookies.txt")
 
+# Player client do YouTube usado pelo yt-dlp. O default (android_vr) estava
+# recebendo 403 Forbidden no stream (googlevideo.com) desde set/2026; o client
+# "tv_embedded" segue baixando normal E entrega 1080p (o "android" só tinha 360p).
+# Prefira vcodec avc1 (H.264): decodifica mais leve que AV1/VP9 no pipeline.
+YT_PLAYER_CLIENT = "tv_embedded"
+
+# Formato de download: prioriza H.264 (avc1) até 1080p com áudio m4a; cai para
+# qualquer mp4 <=1080p e, por último, o melhor disponível.
+YT_FORMAT = (
+    "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]"
+    "/bv*[vcodec^=avc1][height<=1080]+ba"
+    "/bv*[height<=1080][ext=mp4]+ba[ext=m4a]"
+    "/b[height<=1080][ext=mp4]"
+    "/best"
+)
+
 def is_valid_cookies_file(file_path: str) -> bool:
     """Verifica se o arquivo de cookies existe e tem o cabeçalho Netscape válido."""
     if not os.path.exists(file_path):

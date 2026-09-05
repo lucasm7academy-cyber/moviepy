@@ -27,7 +27,8 @@ from config import (
     RANKING_TITLE_WIDTH_RATIO, RANKING_SHORTS_SCALE_RATIO, RANKING_TITLE_FONT_SIZE,
     RANKING_ITEM_LINE_H, RANKING_NORMALIZAR_AUDIO_FINAL,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
-    RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file,
+    RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file, COOKIES_FILE,
+    YT_PLAYER_CLIENT, YT_FORMAT,
 )
 from video_processor import (
     GPU_AVAILABLE, CODEC_VIDEO, FFMPEG_PARAMS,
@@ -76,11 +77,13 @@ def baixar_trecho(link: str, inicio_s: float, fim_s: float) -> str | None:
         from yt_dlp.utils import download_range_func
         ydl_opts = {
             "outtmpl": out_path,
-            "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/best",
+            "format": YT_FORMAT,
             "merge_output_format": "mp4",
             "quiet": True, "no_warnings": True,
             "force_keyframes_at_cuts": True,
             "download_ranges": download_range_func(None, [(inicio_s, fim_s)]),
+            # android_vr (default) tomava 403 no stream; tv_embedded segue ok.
+            "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
         }
         cookies_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cookies.txt")
         if os.path.exists(cookies_path) and is_valid_cookies_file(cookies_path):
@@ -328,10 +331,18 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         # morria com "TypeError: expected str, bytes or os.PathLike object,
         # not NoneType" — um erro opaco que escondia a causa real.
         # baixar_trecho já imprimiu o motivo (yt-dlp ou recorte local) acima.
+        hint = ""
+        if not (os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE)):
+            hint = (
+                " Se o motivo acima for 403/Forbidden, é falta de cookies: "
+                "exporte um cookies.txt do navegador logado no YouTube "
+                "(extensão 'Get cookies.txt LOCALLY') e salve em "
+                f"{COOKIES_FILE}."
+            )
         print(
             f"   └─ [Fase 1/4 - Download] ❌ Falhou no item #{posicao}. "
             f"Link inacessível, privado, com restrição de região, ou bloqueado "
-            f"pelo YouTube. Motivo detalhado nas linhas acima."
+            f"pelo YouTube. Motivo detalhado nas linhas acima.{hint}"
         )
         return None
     print(f"   ├─ [Fase 1/4 - Download] ✔️ Trecho baixado com sucesso.")

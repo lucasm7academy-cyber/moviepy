@@ -5,6 +5,7 @@ import urllib.request
 import urllib.error
 import http.client
 
+from config import YT_PLAYER_CLIENT
 
 import re
 import unicodedata
@@ -153,6 +154,7 @@ def _validar_short(vid_id: str) -> tuple[bool, int, str]:
             "skip_download": True,
             "no_warnings":   True,
             "socket_timeout": 20,
+            "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
         }) as ydl:
             info = ydl.extract_info(
                 f"https://www.youtube.com/watch?v={vid_id}",
@@ -198,6 +200,7 @@ def buscar_videos_virais(tema: str, quantidade: int) -> list[dict]:
         "extract_flat":  True,
         "no_warnings":   True,
         "socket_timeout": 20,
+        "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
     }
 
     # Fontes ordenadas por **relevância ao tema** (não por confiabilidade

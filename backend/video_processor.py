@@ -7,7 +7,7 @@ from config import *
 from config import (
     WIDTH, HEIGHT, FONT_PATH, TARJA_DEFAULT, COOKIES_FILE,
     DOWNLOAD_DIR, FRAMES_DIR, OVERLAYS, TITLE_FONT_SIZE,
-    is_valid_cookies_file,
+    is_valid_cookies_file, YT_PLAYER_CLIENT, YT_FORMAT,
 )
 from moviepy import (
     VideoFileClip, ColorClip, CompositeVideoClip,
@@ -891,6 +891,8 @@ def _ydl_opts(**kw) -> dict:
     Se COOKIES_FILE existir, inclui cookiefile."""
     base = {
         "quiet": True, "noplaylist": True, "no_warnings": True,
+        # android_vr (default) tomava 403 no stream; android segue ok.
+        "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
     }
     if os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE):
         base["cookiefile"] = COOKIES_FILE
@@ -918,21 +920,35 @@ def baixar_video(url: str, progress_hook=None) -> str:
 
     ydl_opts = {
         "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
-        "format":  "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/best",
+        "format":  YT_FORMAT,
         "merge_output_format": "mp4",
         "quiet":      True,
         "noplaylist": True,
         "no_warnings": True,
+        # android_vr (default) tomava 403 no stream; android segue ok.
+        "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
         "progress_hooks": [_hook] if progress_hook else [],
     }
     if os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE):
         ydl_opts["cookiefile"] = COOKIES_FILE
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        if progress_hook:
-            try: progress_hook(1.0)
-            except Exception: pass
-        return os.path.join(DOWNLOAD_DIR, f"{info['id']}.mp4")
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+    except Exception as e:
+        if ("403" in str(e) or "Forbidden" in str(e)) and not (
+            os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE)
+        ):
+            print(
+                "[download] YouTube respondeu 403 (Forbidden) e o cookies.txt está "
+                "ausente/vazio. Baixe a extensão 'Get cookies.txt LOCALLY' no "
+                "navegador logado no YouTube, exporte e salve em:",
+                COOKIES_FILE,
+            )
+        raise
+    if progress_hook:
+        try: progress_hook(1.0)
+        except Exception: pass
+    return os.path.join(DOWNLOAD_DIR, f"{info['id']}.mp4")
 
 
 # ── Logger MoviePy → emite progresso da exportação ────────────────────────────
