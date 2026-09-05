@@ -28,7 +28,7 @@ from config import (
     RANKING_ITEM_LINE_H, RANKING_NORMALIZAR_AUDIO_FINAL,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file, COOKIES_FILE,
-    YT_PLAYER_CLIENT, YT_FORMAT,
+    YT_PLAYER_CLIENT, YT_FORMAT, SFX_VOLUME,
 )
 from video_processor import (
     GPU_AVAILABLE, CODEC_VIDEO, FFMPEG_PARAMS,
@@ -558,8 +558,7 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
 
     if sfx_path:
         inputs += ["-i", sfx_path]
-        vol_sfx = 1.5 if transicao_sfx == "whoosh" else 1.2
-        filtros.append(f"[{i}:a]volume={vol_sfx}[a_sfx]")
+        filtros.append(f"[{i}:a]volume={SFX_VOLUME}[a_sfx]")
         extra_audios.append("a_sfx")
         i += 1
 
@@ -778,7 +777,7 @@ def _mixar_sfx_em_ponto(video_path: str, sfx_path: str, timestamp_s: float, anti
         "ffmpeg", "-y", "-loglevel", "error",
         "-i", video_path, "-i", sfx_path,
         "-filter_complex",
-            f"[1:a]adelay={delay_ms}|{delay_ms},volume=1.3[sfx];[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+            f"[1:a]adelay={delay_ms}|{delay_ms},volume={SFX_VOLUME}[sfx];[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
         "-map", "0:v:0", "-map", "[aout]",
         "-c:v", "copy",
         "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "44100",

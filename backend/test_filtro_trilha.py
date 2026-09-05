@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from video_processor import _audio_do_clipe_e_usado, _filtro_trilha
-from config import TRILHA_VOL_DUCK
+from config import TRILHA_VOL_DUCK, TRILHA_VOL_FIXO
 
 FALHAS = []
 
@@ -33,7 +33,7 @@ ESPERADO_100 = (
     "[0:a][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[final_a]"
 )
 ESPERADO_FIXO = (
-    "[1:a]volume=0.12[mus];"
+    f"[1:a]volume={TRILHA_VOL_FIXO}[mus];"
     "[0:a][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[final_a]"
 )
 

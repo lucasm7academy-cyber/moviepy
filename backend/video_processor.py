@@ -628,7 +628,7 @@ def _adicionar_intro_viral(
         fc += (
             f";[{whoosh_i}:a]atrim=end={whoosh_play},asetpts=PTS-STARTPTS,"
             f"adelay={whoosh_delay_ms}|{whoosh_delay_ms},"
-            f"volume=2.0[whoosh_del];"
+            f"volume={SFX_VOLUME}[whoosh_del];"
             f"[{nar_i}:a][whoosh_del]"
             f"amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
             f"aformat=sample_fmts=s16p:channel_layouts=stereo[final_a]"
@@ -1616,7 +1616,7 @@ def _adicionar_hook(
                     "-i", out_path,
                     "-i", sai_path,
                     "-filter_complex",
-                    f"[1:a]volume=2.0,adelay={delay_ms}|{delay_ms}[sfx];[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    f"[1:a]volume={SFX_VOLUME},adelay={delay_ms}|{delay_ms}[sfx];[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
                     "-map", "0:v:0", "-map", "[aout]",
                     "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "192k",
@@ -1704,7 +1704,7 @@ def _filtro_trilha(modo: str) -> str:
             f"[voz][mus_duck]{_MIX}"
         )
 
-    return f"[1:a]volume=0.12[mus];[0:a][mus]{_MIX}"
+    return f"[1:a]volume={TRILHA_VOL_FIXO}[mus];[0:a][mus]{_MIX}"
 
 
 def _adicionar_trilha_fundo(video_path: str, musica_fundo: str, modo: str) -> bool:

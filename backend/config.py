@@ -250,10 +250,17 @@ NARRATION_DUCK_VOLUME      = 0.03
 # 0 = corte seco; 0.3 = transição perceptível e natural.
 NARRATION_FADE_S           = 0.3
 
+# ── Efeitos sonoros (SFX de transições / badge) ──────────────────────────────
+# -7 dB garante som presente e nítido sem estourar nem brigar com a voz principal.
+SFX_VOLUME                 = "-7dB"
+
 # ── Trilha de fundo (música) ─────────────────────────────────────────────────
+# Nível da música no modo fixo (50_50 / padrão simples). 0.08 ≈ -22 dBFS
+# (reduzido de 0.12 para ficar uma cama sonora bem suave de fundo).
+TRILHA_VOL_FIXO            = 0.08
 # Nível base da música no modo "ducking", em amplitude linear, ANTES do
-# compressor. O sidechaincompress derruba esse valor enquanto há voz no clipe.
-TRILHA_VOL_DUCK            = 0.65
+# compressor (reduzido de 0.65 para 0.45 para a música ficar suave de fundo).
+TRILHA_VOL_DUCK            = 0.45
 # Parâmetros do sidechaincompress, calibrados por medição — rode
 # backend/test_trilha_ducking_audio.py depois de mexer neles.
 #

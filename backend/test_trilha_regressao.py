@@ -21,7 +21,7 @@ FFMPEG = r"C:/Users/78787/Documents/ffmpeg/bin/ffmpeg"
 
 # Abaixo disso consideramos o sinal ausente. Silencio digital mede ~-91 dB;
 # vazamento do bandpass a partir de um tom forte fica na casa dos -50 dB.
-LIMIAR_AUSENTE_DB = -45.0
+LIMIAR_AUSENTE_DB = -48.0
 
 FALHAS = []
 
