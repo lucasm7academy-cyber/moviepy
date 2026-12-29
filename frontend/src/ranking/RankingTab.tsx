@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
-import { api, type Ranking } from '../api'
+import { Trophy } from 'lucide-react'
+import { api, type Ranking, type RankingItem } from '../api'
 import { progressSocket, type WsEvent } from '../ws'
 import RankingCreatePanel    from './RankingCreatePanel'
 import RankingList           from './RankingList'
@@ -15,7 +16,7 @@ interface Props {
 interface Toast { id: number; msg: string; color: 'green'|'yellow'|'red' }
 let toastId = 0
 
-export default function RankingTab({ onToast }: Props) {
+export default function RankingTab(_props: Props) {
   const [rankings, setRankings] = useState<Ranking[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [activeItemPos, setActiveItemPos] = useState<number>(0)
@@ -141,14 +142,14 @@ export default function RankingTab({ onToast }: Props) {
 
   useEffect(() => {
     const handler = (e: WsEvent) => {
-      const targetId = e.id || (e as any).ranking_id
+      const targetId = (e as any).id || (e as any).ranking_id
       if (!targetId) return
 
       if (e.type === 'ranking_status') {
         setRankings(prev => prev.map(r => r.id === targetId ? {
           ...r,
           status: e.value as Ranking['status'],
-          ...(e.started_at ? { started_at: e.started_at } : {}),
+          ...((e as any).started_at ? { started_at: (e as any).started_at } : {}),
           ...((e as any).drive_url ? { drive_url: (e as any).drive_url, drive_id: (e as any).drive_id } : {}),
           ...((e as any).elapsed_ms ? { elapsed_ms: (e as any).elapsed_ms } : {})
         } : r))
@@ -177,10 +178,12 @@ export default function RankingTab({ onToast }: Props) {
   }, [toast])
 
   return (
-    <div className="flex flex-col xl:flex-row flex-1 gap-4 p-4 overflow-y-auto xl:overflow-hidden">
+    <div className="flex flex-col xl:flex-row flex-1 min-h-0 gap-3 overflow-hidden">
       {/* Left: Lista */}
-      <div className="flex flex-col gap-4 w-full xl:w-[460px] xl:shrink-0 xl:overflow-hidden">
-        <RankingCreatePanel onCreate={handleCreate} onToast={toast} />
+      <div className="flex flex-col gap-3 w-full xl:w-[440px] xl:shrink-0 min-h-0 xl:overflow-hidden">
+        <div className="shrink-0">
+          <RankingCreatePanel onCreate={handleCreate} onToast={toast} />
+        </div>
         <RankingList
           rankings={rankings}
           selectedId={selectedId}
@@ -192,19 +195,22 @@ export default function RankingTab({ onToast }: Props) {
 
       {/* Right: detalhes */}
       {selected && (
-      <div className="flex flex-col gap-4 flex-1 xl:overflow-y-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-[7fr_3fr] gap-4">
-          <div className="space-y-4">
+      <div className="flex flex-col gap-3 flex-1 min-w-0 min-h-0 overflow-y-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-[7fr_3fr] gap-3">
+          <div className="space-y-3 min-w-0">
             <RankingGlobalConfigPanel ranking={selected} overlays={overlays} onChange={handleGlobalChange} />
 
             <div className="card p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-white font-semibold text-sm">Itens do Ranking</h2>
+                <h2 className="text-white font-semibold text-sm flex items-center gap-2">
+                  <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
+                  Itens do Ranking
+                </h2>
                 {selected.itens.length >= 2 && (
                   <button
                     onClick={handleProcess}
                     disabled={processing}
-                    className="px-4 py-2 rounded-lg bg-brand-gradient text-white text-sm font-semibold shadow-glow hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-md bg-brand-gradient border border-white/10 text-white text-sm font-semibold shadow-glow hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:shadow-none"
                   >
                     {processing ? 'Processando…' : 'Processar'}
                   </button>
@@ -232,7 +238,7 @@ export default function RankingTab({ onToast }: Props) {
             </div>
           </div>
 
-          <div className="space-y-4 sticky top-4 self-start">
+          <div className="sticky top-0 self-start space-y-3 min-w-0">
             <RankingPreviewPanel 
               ranking={selected} 
               activeItem={selected.itens[activeItemPos] ?? null}
@@ -248,7 +254,7 @@ export default function RankingTab({ onToast }: Props) {
       {!selected && (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center">
-            <span className="text-5xl mb-4 block">🏆</span>
+            <Trophy size={46} className="mx-auto mb-4 text-accent/70 drop-shadow-[0_0_18px_rgba(139,92,246,0.55)]" />
             <p className="text-muted text-sm">Selecione ou crie um ranking para configurar</p>
           </div>
         </div>
@@ -257,10 +263,10 @@ export default function RankingTab({ onToast }: Props) {
       {/* Toasts */}
       <div className="fixed bottom-20 right-4 space-y-2 z-50 pointer-events-none">
         {toasts.map(t => (
-          <div key={t.id} className={`px-4 py-2.5 rounded-lg text-sm font-medium shadow-lg border ${
-            t.color === 'green' ? 'bg-success/20 border-success/30 text-success' :
-            t.color === 'red'   ? 'bg-danger/20  border-danger/30  text-danger'  :
-                                  'bg-warn/20    border-warn/30    text-warn'
+          <div key={t.id} className={`px-4 py-2.5 rounded-lg text-sm font-medium shadow-panel border backdrop-blur-md ${
+            t.color === 'green' ? 'bg-success/10 border-success/40 text-success shadow-glow-green' :
+            t.color === 'red'   ? 'bg-danger/10  border-danger/40  text-danger shadow-glow-red'  :
+                                  'bg-warn/10    border-warn/40    text-warn'
           }`}>{t.msg}</div>
         ))}
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Clock, Hourglass } from 'lucide-react'
 import type { VideoItem } from '../api'
 import type { WsEvent } from '../ws'
 
@@ -13,13 +14,13 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const STATUS_COLOR: Record<string, string> = {
-  na_fila:     'bg-muted/30',
-  baixando:    'bg-accent',
-  convertendo: 'bg-warn',
-  exportando:  'bg-warn',
-  processando: 'bg-warn',
-  concluido:   'bg-success',
-  erro:        'bg-danger',
+  na_fila:     'bg-muted/50',
+  baixando:    'bg-cyan shadow-[0_0_10px_rgba(0,187,255,0.65)]',
+  convertendo: 'bg-warn shadow-[0_0_10px_rgba(255,170,0,0.65)]',
+  exportando:  'bg-warn shadow-[0_0_10px_rgba(255,170,0,0.65)]',
+  processando: 'bg-warn shadow-[0_0_10px_rgba(255,170,0,0.65)]',
+  concluido:   'bg-success shadow-[0_0_10px_rgba(0,255,136,0.65)]',
+  erro:        'bg-danger shadow-[0_0_10px_rgba(255,51,85,0.65)]',
 }
 
 const STEP_ORDER = ['na_fila','baixando','convertendo','exportando','concluido']
@@ -111,18 +112,21 @@ export default function ProgressPanel({ videos, processing, batchStartedAt, batc
   }
 
   return (
-    <div className="card p-5 space-y-3">
+    <div className="card p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-white font-semibold text-sm">Progresso</h2>
+        <h2 className="text-white font-semibold text-sm flex items-center gap-2">
+          <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
+          Progresso
+        </h2>
         <div className="flex items-center gap-3">
           {batchShown !== null && (
-            <span className={`text-xs font-mono ${batchLive !== null ? 'text-warn' : 'text-success'}`}>
-              ⏱ {fmtElapsed(batchShown)}
+            <span className={`inline-flex items-center gap-1 text-xs font-mono ${batchLive !== null ? 'text-warn' : 'text-success'}`}>
+              <Clock size={12} className="shrink-0" /> {fmtElapsed(batchShown)}
             </span>
           )}
           {batchEta !== null && batchEta > 0 && (
-            <span className="text-xs font-mono text-accent">
-              ⏳ resta {fmtElapsed(batchEta)}
+            <span className="inline-flex items-center gap-1 text-xs font-mono text-cyan">
+              <Hourglass size={12} className="shrink-0" /> resta {fmtElapsed(batchEta)}
             </span>
           )}
           {processing && (
@@ -177,16 +181,16 @@ export default function ProgressPanel({ videos, processing, batchStartedAt, batc
 
             return (
               <div key={i} className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-white truncate max-w-[200px]">{v.title || `Vídeo ${i+1}`}</span>
-                  <span className="flex items-center gap-2">
+                <div className="flex justify-between gap-2 text-xs">
+                  <span className="text-white truncate max-w-[200px] min-w-0">{v.title || `Vídeo ${i+1}`}</span>
+                  <span className="flex items-center gap-2 shrink-0">
                     {showMs !== null && (
                       <span className={`font-mono ${timerCol}`}>
                         {fmtElapsed(showMs)}
                       </span>
                     )}
                     {itemEta !== null && itemEta > 0 && (
-                      <span className="font-mono text-accent">
+                      <span className="font-mono text-cyan">
                         / -{fmtElapsed(itemEta)}
                       </span>
                     )}
@@ -195,7 +199,7 @@ export default function ProgressPanel({ videos, processing, batchStartedAt, batc
                     </span>
                   </span>
                 </div>
-                <div className="h-1.5 bg-card2 rounded-full overflow-hidden">
+                <div className="h-1.5 bg-card2 rounded-full overflow-hidden border border-border/60">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${color} ${isActive ? 'animate-pulse' : ''}`}
                     style={{ width: `${pct}%` }}

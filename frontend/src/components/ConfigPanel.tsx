@@ -1,4 +1,4 @@
-import { Shuffle, Mic2, Plus, X, Captions, Square, Clock, Trash2, ChevronDown, Music } from 'lucide-react'
+import { Shuffle, Mic2, Plus, X, Captions, Square, Clock, Trash2, ChevronDown, Music, Zap, SlidersHorizontal, Move } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, type VideoItem, type OverlayInfo, type Tarja, type NarrationVoice, type MusicItem } from '../api'
 
@@ -41,7 +41,7 @@ const ESTILOS_LEGENDA: { key: string; label: string; desc: string }[] = [
 interface Props {
   video:    VideoItem | null
   overlays: OverlayInfo[]
-  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'limpar_audio' | 'limpar_audio_modo' | 'voice'>>) => void
+  onChange: (patch: Partial<Pick<VideoItem, 'title' | 'video_y' | 'overlay' | 'font' | 'title_y' | 'filtro' | 'cor_titulo' | 'titulo_borda' | 'tarja' | 'narrar_titulo' | 'travar_inicio' | 'narrations' | 'gerar_legenda' | 'estilo_legenda' | 'hook_ativo' | 'hook_tipo' | 'hook_texto' | 'hook_som_entrada' | 'hook_som_saida' | 'musica_fundo' | 'musica_modo' | 'voice'>>) => void
   onRandomTitle: () => void
   onRandomHook?: () => void
   onOverlaysChanged?: () => void
@@ -289,7 +289,7 @@ export default function ConfigPanel({
   if (!video) {
     return (
       <div className="card p-4 flex flex-col items-center justify-center min-h-[180px]">
-        <span className="text-3xl mb-2">🎯</span>
+        <SlidersHorizontal size={28} className="text-muted/60 mb-2" />
         <p className="text-muted text-xs text-center">Selecione um vídeo na fila<br />para configurar</p>
       </div>
     )
@@ -297,20 +297,12 @@ export default function ConfigPanel({
 
   const selectedVoice = video?.voice || 'padrao'
 
-  // Espelha _audio_do_clipe_e_usado no backend (video_processor.py). O áudio do
-  // clipe só é descartado quando há trilha própria E o modo é 100% Música; em
-  // todo o resto — inclusive "Sem música de fundo" — ele entra a 100%. Se
-  // divergir do backend, o botão aparece habilitado onde não faz nada (ou
-  // desabilitado onde era necessário).
-  const audioDoClipeUsado = !(
-    video.musica_fundo &&
-    video.musica_fundo !== 'none' &&
-    (video.musica_modo ?? '100_musica') === '100_musica'
-  )
-
   return (
     <div className="card p-4 space-y-3">
-      <h2 className="text-white font-semibold text-sm">Configurações do vídeo</h2>
+      <h2 className="text-white font-semibold text-sm flex items-center gap-2">
+        <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
+        Configurações do vídeo
+      </h2>
 
       {/* Título */}
       <div className="space-y-1">
@@ -325,7 +317,7 @@ export default function ConfigPanel({
           />
           <button
             onClick={onRandomTitle}
-            className="px-2 py-1.5 bg-card2 hover:bg-border border border-border rounded-md text-muted hover:text-white transition-all cursor-pointer shrink-0"
+            className="px-2 py-1.5 bg-card2 hover:bg-card2/70 hover:border-accent border border-border rounded-md text-muted hover:text-white transition-all cursor-pointer shrink-0"
             title="Título aleatório"
           >
             <Shuffle size={12} />
@@ -337,7 +329,7 @@ export default function ConfigPanel({
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <label className="text-muted text-[11px]">Posição do vídeo</label>
-          <span className="text-accent text-[10px] font-mono">{videoYDraft}px</span>
+          <span className="text-cyan text-[10px] font-mono">{videoYDraft}px</span>
         </div>
         <input
           type="range"
@@ -345,7 +337,7 @@ export default function ConfigPanel({
           max={VIDEO_Y_MAX}
           value={videoYDraft}
           onChange={e => handleVideoYChange(Number(e.target.value))}
-          className="w-full accent-accent cursor-pointer"
+          className="w-full neon-range cursor-pointer"
         />
         <div className="flex justify-between text-muted text-[9px]">
           <span>Sobe (mostra base)</span>
@@ -409,7 +401,7 @@ export default function ConfigPanel({
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <label className="text-muted text-[11px]">Altura do título</label>
-          <span className="text-accent text-[10px] font-mono">{titleYDraft}px</span>
+          <span className="text-cyan text-[10px] font-mono">{titleYDraft}px</span>
         </div>
         <input
           type="range"
@@ -417,7 +409,7 @@ export default function ConfigPanel({
           max={TITLE_Y_MAX}
           value={titleYDraft}
           onChange={e => handleTitleYChange(Number(e.target.value))}
-          className="w-full accent-accent cursor-pointer"
+          className="w-full neon-range cursor-pointer"
         />
         <div className="flex justify-between text-muted text-[9px]">
           <span>Topo</span>
@@ -459,7 +451,7 @@ export default function ConfigPanel({
                 onClick={ev => handleDeleteOverlay(ov.id, ev)}
                 disabled={busy}
                 title={`Excluir overlay ${ov.id}`}
-                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-danger hover:brightness-110 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <X size={10} />
               </button>
@@ -543,7 +535,7 @@ export default function ConfigPanel({
             <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted pointer-events-none" />
           </div>
           {selectedVoice !== 'padrao' && (
-            <p className="text-accent/70 text-[9px] italic">
+            <p className="text-cyan/80 text-[9px] italic">
               Estilo: viral TikTok · Calor 0% · Eco de estúdio desligado
             </p>
           )}
@@ -584,7 +576,7 @@ export default function ConfigPanel({
                     const cp = (video.narrations ?? []).filter(x => x.id !== n.id)
                     onChange({ narrations: cp })
                   }}
-                  className="text-muted hover:text-red-400 cursor-pointer shrink-0"
+                  className="text-muted hover:text-danger cursor-pointer shrink-0"
                   title="Remover"
                 >
                   <Trash2 size={13} />
@@ -601,9 +593,9 @@ export default function ConfigPanel({
                   onChange={e => handleNarSecChange(n.id, Number(e.target.value))}
                   onMouseUp={() => flushNarrationSec(n.id)}
                   onTouchEnd={() => flushNarrationSec(n.id)}
-                  className="flex-1 accent-accent cursor-pointer"
+                  className="flex-1 neon-range cursor-pointer"
                 />
-                <span className="text-accent text-[10px] font-mono w-10 text-right">{(narSecDrafts[n.id] ?? n.start_sec).toFixed(1)}s</span>
+                <span className="text-cyan text-[10px] font-mono w-10 text-right">{(narSecDrafts[n.id] ?? n.start_sec).toFixed(1)}s</span>
               </div>
               <div className="flex items-center gap-3 pt-0.5">
                 <label className="flex items-center gap-1.5 cursor-pointer select-none">
@@ -710,7 +702,7 @@ export default function ConfigPanel({
           }`}
           title="Insere um gancho de 3 segundos antes do vídeo (blur, textão ou corte seco)"
         >
-          <span className="text-base">⚡</span>
+          <Zap size={12} />
           <span>Gancho</span>
           <span className="ml-auto text-[9px] uppercase tracking-wide">
             {video.hook_ativo ? 'ON' : 'OFF'}
@@ -745,7 +737,7 @@ export default function ConfigPanel({
                 {onRandomHook && (
                   <button
                     onClick={onRandomHook}
-                    className="px-2 py-1.5 bg-card2 hover:bg-border border border-border rounded-md text-muted hover:text-white transition-all cursor-pointer shrink-0"
+                    className="px-2 py-1.5 bg-card2 hover:bg-card2/70 hover:border-accent border border-border rounded-md text-muted hover:text-white transition-all cursor-pointer shrink-0"
                     title="Gancho aleatório"
                   >
                     <Shuffle size={12} />
@@ -763,11 +755,11 @@ export default function ConfigPanel({
                   onChange={e => onChange({ hook_som_entrada: e.target.value })}
                   className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent transition-colors cursor-pointer"
                 >
-                  <option value="none">🔇 Sem som</option>
-                  <option value="whoosh">Whoosh (💥 impacto)</option>
-                  <option value="camera">Câmera (📸 flash)</option>
-                  <option value="click">Click (🖱️ rápido)</option>
-                  <option value="notificacao">Pop (🔔 notificação)</option>
+                  <option value="none">Sem som</option>
+                  <option value="whoosh">Whoosh (impacto)</option>
+                  <option value="camera">Câmera (flash)</option>
+                  <option value="click">Click (rápido)</option>
+                  <option value="notificacao">Pop (notificação)</option>
                 </select>
               </div>
               <div className="space-y-1">
@@ -777,11 +769,11 @@ export default function ConfigPanel({
                   onChange={e => onChange({ hook_som_saida: e.target.value })}
                   className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-[11px] text-white outline-none focus:border-accent transition-colors cursor-pointer"
                 >
-                  <option value="none">🔇 Sem som</option>
-                  <option value="whoosh">Whoosh (💥 transição)</option>
-                  <option value="camera">Câmera (📸 flash)</option>
-                  <option value="click">Click (🖱️ rápido)</option>
-                  <option value="notificacao">Pop (🔔 notificação)</option>
+                  <option value="none">Sem som</option>
+                  <option value="whoosh">Whoosh (transição)</option>
+                  <option value="camera">Câmera (flash)</option>
+                  <option value="click">Click (rápido)</option>
+                  <option value="notificacao">Pop (notificação)</option>
                 </select>
               </div>
             </div>
@@ -801,9 +793,9 @@ export default function ConfigPanel({
             onChange={e => onChange({ musica_fundo: e.target.value })}
             className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
           >
-            <option value="none">🔇 Sem música de fundo</option>
+            <option value="none">Sem música de fundo</option>
             {musicList.map(m => (
-              <option key={m.id} value={m.file}>🎵 {m.label}</option>
+              <option key={m.id} value={m.file}>{m.label}</option>
             ))}
           </select>
 
@@ -845,68 +837,6 @@ export default function ConfigPanel({
             </div>
           )}
 
-          {/* Só a voz — FORA do condicional de música de propósito: remover a
-              música do clipe faz sentido inclusive com "Sem música de fundo",
-              que é justamente o caso em que o áudio original vai puro pro
-              vídeo. */}
-          <button
-            onClick={() => onChange({ limpar_audio: !video.limpar_audio })}
-            disabled={!audioDoClipeUsado}
-            className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-md border transition-all ${
-              !audioDoClipeUsado
-                ? 'bg-card2 border-border text-muted/40 cursor-not-allowed'
-                : video.limpar_audio
-                  ? 'bg-accent/20 border-accent text-accent cursor-pointer'
-                  : 'bg-card2 border-border text-muted hover:text-white hover:border-muted cursor-pointer'
-            }`}
-            title={
-              audioDoClipeUsado
-                ? 'Separa o áudio do clipe em voz e sons, e descarta um dos lados — '
-                  + 'escolha qual abaixo. Custa ~4,5s de GPU por corte, uma vez só '
-                  + '(re-render reusa).'
-                : 'O modo 100% Música já muta o áudio do clipe, então não há áudio '
-                  + 'nenhum dele no vídeo final — separar aqui só gastaria GPU.'
-            }
-          >
-            <Mic2 size={12} />
-            <span>Separar áudio do clipe</span>
-            <span className="ml-auto text-[9px] uppercase tracking-wide">
-              {!audioDoClipeUsado ? '—' : video.limpar_audio ? 'ON' : 'OFF'}
-            </span>
-          </button>
-
-          {audioDoClipeUsado && video.limpar_audio && (
-            <div className="flex flex-col gap-1 pt-0.5">
-              <button
-                onClick={() => onChange({ limpar_audio_modo: 'voz' })}
-                className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
-                  (video.limpar_audio_modo ?? 'voz') === 'voz'
-                    ? 'bg-accent/20 border-accent text-accent font-semibold'
-                    : 'bg-card2 border-border text-muted hover:text-white'
-                }`}
-                title="Fica só a voz do clipe; a música original vai fora. É este modo que resolve copyright. Torcida, apito e ambiência vão junto com a música — não há como separar as duas."
-              >
-                🎤 Só a voz (joga a música fora)
-              </button>
-              <button
-                onClick={() => onChange({ limpar_audio_modo: 'sons' })}
-                className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
-                  video.limpar_audio_modo === 'sons'
-                    ? 'bg-accent/20 border-accent text-accent font-semibold'
-                    : 'bg-card2 border-border text-muted hover:text-white'
-                }`}
-                title="Fica só a música e os efeitos do clipe; a voz e o canto vão fora. Serve para tirar narração/comentarista e colocar sua própria voz. ATENÇÃO: este modo MANTÉM a música original, inclusive com copyright — não protege de claim."
-              >
-                🔊 Só os sons (joga a voz fora)
-              </button>
-              {video.limpar_audio_modo === 'sons' && (
-                <p className="text-[9px] leading-snug text-muted/80 px-0.5">
-                  Este modo mantém a música original — inclusive com copyright.
-                  Não protege de claim.
-                </p>
-              )}
-            </div>
-          )}
         </div>
       </div>
 
@@ -935,7 +865,10 @@ export default function ConfigPanel({
               value={tarjaTextDraft}
               onChange={e => handleTarjaTextChange(e.target.value)}
             />
-            <p className="text-muted text-[9px]">↔ Arraste a caixa no preview para mover · puxe o canto para redimensionar</p>
+            <p className="text-muted text-[9px] flex items-center gap-1">
+              <Move size={10} className="shrink-0" />
+              Arraste a caixa no preview para mover · puxe o canto para redimensionar
+            </p>
           </div>
         )}
       </div>

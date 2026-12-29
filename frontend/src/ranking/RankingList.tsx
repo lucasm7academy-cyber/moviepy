@@ -1,21 +1,21 @@
-import { Trash2, Play, XCircle, BarChart3, Cloud, RefreshCw } from 'lucide-react'
+import { Trash2, Play, XCircle, BarChart3, Cloud, RefreshCw, PencilLine, Hourglass, Settings, CheckCircle2, Trophy } from 'lucide-react'
 import type { Ranking } from '../api'
 import { api } from '../api'
 
-const STATUS_EMOJI: Record<string, string> = {
-  editando: '📝',
-  na_fila: '⏳',
-  processando: '⚙️',
-  enviando_drive: '☁️',
-  concluido: '✅',
-  erro: '❌',
+const STATUS_ICON: Record<string, typeof PencilLine> = {
+  editando: PencilLine,
+  na_fila: Hourglass,
+  processando: Settings,
+  enviando_drive: Cloud,
+  concluido: CheckCircle2,
+  erro: XCircle,
 }
 
 const STATUS_COLOR: Record<string, string> = {
   editando: 'text-muted',
   na_fila: 'text-muted',
   processando: 'text-warn',
-  enviando_drive: 'text-accent',
+  enviando_drive: 'text-cyan',
   concluido: 'text-success',
   erro: 'text-danger',
 }
@@ -102,16 +102,17 @@ export default function RankingList({ rankings, selectedId, onSelect, onDelete, 
   return (
     <div className="flex-1 card flex flex-col min-h-0">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-      <span className="text-white font-semibold text-sm">
+      <span className="text-white font-semibold text-sm flex items-center gap-2">
+        <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
         Rankings {rankings.length > 0 && (
-          <span className="ml-2 px-2 py-0.5 bg-accent/20 text-accent text-xs rounded-full">{rankings.length}</span>
+          <span className="px-2 py-0.5 bg-accent/15 text-accent border border-accent/30 text-[11px] font-mono rounded-md">{rankings.length}</span>
         )}
       </span>
       <div className="flex items-center gap-2">
-        <button onClick={handleTestPreset} className="text-accent hover:text-white transition-colors cursor-pointer text-xs bg-accent/10 px-2 py-1 rounded" title="Recria 'MELHORES JOGADAS DA SEMANA' (6 itens, trilha 100% música) e já enfileira — teste de regressão da duração">
+        <button onClick={handleTestPreset} className="text-accent hover:text-white transition-colors cursor-pointer text-[11px] font-bold tracking-wide bg-accent/10 border border-accent/30 hover:border-accent px-2 py-1 rounded-md" title="Recria 'MELHORES JOGADAS DA SEMANA' (6 itens, trilha 100% música) e já enfileira — teste de regressão da duração">
           TESTE
         </button>
-        <button onClick={onRefresh} className="text-muted hover:text-white transition-colors cursor-pointer" title="Atualizar">
+        <button onClick={onRefresh} className="p-1 rounded-md text-muted hover:text-white hover:bg-card2 transition-colors cursor-pointer" title="Atualizar">
           <BarChart3 size={14} />
         </button>
       </div>
@@ -120,7 +121,7 @@ export default function RankingList({ rankings, selectedId, onSelect, onDelete, 
     <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
       {rankings.length === 0 ? (
         <div className="flex flex-col items-center justify-center h-full py-16 text-center">
-          <span className="text-4xl mb-3">🏆</span>
+          <Trophy size={36} className="mb-3 text-accent/60" />
           <p className="text-muted text-sm">Nenhum ranking.</p>
           <p className="text-muted text-xs mt-1">Crie um ranking Top N para começar.</p>
         </div>
@@ -128,22 +129,23 @@ export default function RankingList({ rankings, selectedId, onSelect, onDelete, 
         rankings.map(r => {
           const selected = r.id === selectedId
           const statusKey = r.status || 'editando'
+          const StatusIcon = STATUS_ICON[statusKey] ?? PencilLine
           return (
             <div
               key={r.id}
               onClick={() => onSelect(r.id)}
               className={`group flex items-center gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-all ${
-                selected ? 'bg-card2 border-accent' : 'bg-transparent border-transparent hover:bg-card2 hover:border-border'
+                selected ? 'bg-accent/10 border-accent shadow-glow-sm' : 'bg-transparent border-transparent hover:bg-card2 hover:border-border'
               }`}
             >
-              <span className="text-base shrink-0">{STATUS_EMOJI[statusKey] ?? '📝'}</span>
+              <StatusIcon size={15} className={`shrink-0 ${STATUS_COLOR[statusKey] ?? 'text-muted'}`} />
               <div className="flex-1 min-w-0">
                 <p className="text-white text-sm font-medium truncate flex items-center gap-1.5">
                   {r.titulo_geral || 'Ranking sem título'}
                   {r.drive_url && <Cloud size={12} className="text-success shrink-0" />}
                 </p>
                 <p className={`text-xs truncate ${STATUS_COLOR[statusKey] ?? 'text-muted'}`}>
-                  {r.ordem === 'decrescente' ? 'Top → baixo' : 'Baixo → Top'} · {r.itens.length}/{r.quantidade} itens
+                  {r.ordem === 'decrescente' ? 'Topo para baixo' : 'Baixo para cima'} · {r.itens.length}/{r.quantidade} itens
                 </p>
               </div>
               <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">

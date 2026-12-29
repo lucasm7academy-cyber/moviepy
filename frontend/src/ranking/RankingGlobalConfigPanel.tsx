@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Mic2, Music, Volume2 } from 'lucide-react'
+import { LayoutTemplate, Music, Palette, Volume2 } from 'lucide-react'
 import { api, type Ranking, type OverlayInfo, type MusicItem, RANKING_QUANTIDADES, RANKING_TRANSICOES, RANKING_ESTILOS_LEGENDA } from '../api'
 
 interface Props {
@@ -66,19 +66,17 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
     { key: 'Rosa', hex: '#FF2D95' },
   ]
 
-  // Espelha a regra do backend (ranking_processor.montar_item). No ranking o
-  // mute depende SÓ de trilha_modo, sem olhar trilha_fundo — diferente do
-  // pipeline de vídeo, onde os dois contam. Mesmo default '50_50' de lá.
-  const audioDoClipeUsado = (ranking.trilha_modo ?? '50_50') !== '100_musica'
-
   return (
     <div className="card p-4 space-y-4">
-      <h2 className="text-white font-semibold text-sm">Configuração do Ranking</h2>
+      <h2 className="text-white font-semibold text-sm flex items-center gap-2">
+        <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
+        Configuração do Ranking
+      </h2>
 
       <div className="space-y-2">
         <label className="text-muted text-xs">Título geral</label>
         <input
-          className="w-full px-3 py-2 rounded-lg bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
+          className="w-full px-3 py-2 rounded-md bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
           value={tituloGeralDraft}
           onChange={e => handleTituloGeralChange(e.target.value)}
           placeholder="Ex: Top 5 jogadas insanas"
@@ -93,7 +91,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               <button
                 key={q}
                 onClick={() => handleChange({ quantidade: q })}
-                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium border transition-all cursor-pointer ${
+                className={`flex-1 px-3 py-2 rounded-md text-sm font-medium border transition-all cursor-pointer ${
                   ranking.quantidade === q
                     ? 'bg-accent/20 border-accent text-accent'
                     : 'border-border text-muted hover:border-accent hover:text-white'
@@ -110,12 +108,12 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               <button
                 key={o}
                 onClick={() => handleChange({ ordem: o })}
-                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium border transition-all cursor-pointer ${
+                className={`flex-1 px-3 py-2 rounded-md text-sm font-medium border transition-all cursor-pointer ${
                   ranking.ordem === o
                     ? 'bg-accent/20 border-accent text-accent'
                     : 'border-border text-muted hover:border-accent hover:text-white'
                 }`}
-              >{o === 'decrescente' ? 'Top → Baixo' : 'Baixo → Top'}</button>
+              >{o === 'decrescente' ? 'Topo para baixo' : 'Baixo para cima'}</button>
             ))}
           </div>
         </div>
@@ -169,7 +167,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label className="text-muted text-[11px]">Altura do título</label>
-            <span className="text-accent text-[10px] font-mono">{titleYDraft}px</span>
+            <span className="text-cyan text-[10px] font-mono">{titleYDraft}px</span>
           </div>
           <input
             type="range"
@@ -177,7 +175,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
             max={1800}
             value={titleYDraft}
             onChange={e => handleTitleYChange(Number(e.target.value))}
-            className="w-full accent-accent cursor-pointer"
+            className="w-full neon-range cursor-pointer"
           />
           <div className="flex justify-between text-muted text-[9px]">
             <span>Topo</span>
@@ -189,7 +187,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <label className="text-muted text-[11px]">Altura da lista de itens</label>
-            <span className="text-accent text-[10px] font-mono">{itensYDraft}px</span>
+            <span className="text-cyan text-[10px] font-mono">{itensYDraft}px</span>
           </div>
           <input
             type="range"
@@ -197,7 +195,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
             max={1800}
             value={itensYDraft}
             onChange={e => handleItensYChange(Number(e.target.value))}
-            className="w-full accent-accent cursor-pointer"
+            className="w-full neon-range cursor-pointer"
           />
           <div className="flex justify-between text-muted text-[9px]">
             <span>Topo</span>
@@ -223,7 +221,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
           <select
             value={ranking.overlay || 'nenhum'}
             onChange={e => handleChange({ overlay: e.target.value === 'nenhum' ? null : e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
+            className="w-full px-3 py-2 rounded-md bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
           >
             <option value="nenhum">Nenhum</option>
             {overlays?.map(o => (
@@ -241,7 +239,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               <button
                 key={t}
                 onClick={() => handleChange({ transicao_tipo: t })}
-                className={`flex-1 px-3 py-2 rounded-lg text-sm font-medium border transition-all cursor-pointer ${
+                className={`flex-1 px-3 py-2 rounded-md text-sm font-medium border transition-all cursor-pointer ${
                   ranking.transicao_tipo === t
                     ? 'bg-accent/20 border-accent text-accent'
                     : 'border-border text-muted hover:border-accent hover:text-white'
@@ -249,6 +247,45 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               >{t === 'nenhum' ? 'Nenhum' : t === 'flash' ? 'Flash' : t === 'zoom_corte' ? 'Zoom' : 'Glitch'}</button>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Layout do vídeo e cores dos itens */}
+      <div className="pt-2 border-t border-border/50 space-y-3">
+        <h3 className="text-xs font-semibold text-white/80 flex items-center gap-1.5">
+          <Palette size={13} className="text-accent" />
+          <span>Layout e Cores dos Itens</span>
+        </h3>
+
+        <div className="space-y-1.5">
+          <label className="text-muted text-[11px] flex items-center gap-1 font-medium text-white">
+            <LayoutTemplate size={12} className="text-accent" />
+            <span>Modo do Layout (Vídeo)</span>
+          </label>
+          <select
+            value={ranking.layout_modo ?? 'horizontal'}
+            onChange={e => handleChange({ layout_modo: e.target.value })}
+            className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
+          >
+            <option value="horizontal">Horizontal (Live - Fundo Desfocado)</option>
+            <option value="shorts">Vertical (Shorts - Preencher Tela)</option>
+          </select>
+        </div>
+
+        <div className="space-y-1.5">
+          <label className="text-muted text-[11px] font-medium text-white">Esquema de Cores dos Itens</label>
+          <select
+            value={ranking.esquema_cores ?? 'colorido'}
+            onChange={e => handleChange({ esquema_cores: e.target.value })}
+            className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
+          >
+            <option value="roxo_verde">Roxo + Verde</option>
+            <option value="azul_amarelo">Azul + Amarelo</option>
+            <option value="cinza_ciano">Cinza + Ciano</option>
+            <option value="rosa_roxo">Rosa + Roxo</option>
+            <option value="amarelo_verde">Amarelo + Verde</option>
+            <option value="colorido">Colorido</option>
+          </select>
         </div>
       </div>
 
@@ -267,11 +304,11 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
             onChange={e => handleChange({ transicao_sfx: e.target.value })}
             className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
           >
-            <option value="none">🔇 Sem efeito sonoro</option>
-            <option value="whoosh">💨 Whoosh (transição rápida)</option>
-            <option value="camera">📸 Câmera (flash)</option>
-            <option value="click">🖱️ Click (rápido)</option>
-            <option value="notificacao">🔔 Pop (notificação)</option>
+            <option value="none">Sem efeito sonoro</option>
+            <option value="whoosh">Whoosh (transição rápida)</option>
+            <option value="camera">Câmera (flash)</option>
+            <option value="click">Click (rápido)</option>
+            <option value="notificacao">Pop (notificação)</option>
           </select>
         </div>
 
@@ -290,9 +327,9 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               onChange={e => handleChange({ trilha_fundo: e.target.value })}
               className="w-full bg-card2 border border-border rounded-md px-2 py-1.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
             >
-              <option value="none">🔇 Sem música de fundo</option>
+              <option value="none">Sem música de fundo</option>
               {musicList.map(m => (
-                <option key={m.id} value={m.file}>🎵 {m.label}</option>
+                <option key={m.id} value={m.file}>{m.label}</option>
               ))}
             </select>
 
@@ -334,67 +371,8 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
               </div>
             )}
 
-            {/* Só a voz — FORA do condicional de trilha de propósito: remover a
-                música dos trechos faz sentido inclusive sem trilha própria, que
-                é justamente quando o áudio original vai puro pro vídeo. */}
-            <button
-              onClick={() => handleChange({ limpar_audio: !ranking.limpar_audio })}
-              disabled={!audioDoClipeUsado}
-              className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-md border transition-all ${
-                !audioDoClipeUsado
-                  ? 'bg-card2 border-border text-muted/40 cursor-not-allowed'
-                  : ranking.limpar_audio
-                    ? 'bg-accent/20 border-accent text-accent cursor-pointer'
-                    : 'bg-card2 border-border text-muted hover:text-white hover:border-muted cursor-pointer'
-              }`}
-              title={
-                audioDoClipeUsado
-                  ? 'Separa o áudio dos trechos em voz e sons, e descarta um dos lados '
-                    + '— escolha qual abaixo. Custa ~4,5s de GPU por corte, uma vez só '
-                    + '(re-render reusa).'
-                  : 'O modo 100% Música já muta o áudio dos trechos, então não há áudio '
-                    + 'nenhum deles no vídeo final — separar aqui só gastaria GPU.'
-              }
-            >
-              <Mic2 size={12} />
-              <span>Separar áudio dos trechos</span>
-              <span className="ml-auto text-[9px] uppercase tracking-wide">
-                {!audioDoClipeUsado ? '—' : ranking.limpar_audio ? 'ON' : 'OFF'}
-              </span>
-            </button>
-
-            {audioDoClipeUsado && ranking.limpar_audio && (
-              <div className="flex flex-col gap-1 pt-0.5">
-                <button
-                  onClick={() => handleChange({ limpar_audio_modo: 'voz' })}
-                  className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
-                    (ranking.limpar_audio_modo ?? 'voz') === 'voz'
-                      ? 'bg-accent/20 border-accent text-accent font-semibold'
-                      : 'bg-card2 border-border text-muted hover:text-white'
-                  }`}
-                  title="Fica só a voz dos trechos; a música original vai fora. É este modo que resolve copyright. Torcida, apito e ambiência vão junto com a música — não há como separar as duas."
-                >
-                  🎤 Só a voz (joga a música fora)
-                </button>
-                <button
-                  onClick={() => handleChange({ limpar_audio_modo: 'sons' })}
-                  className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
-                    ranking.limpar_audio_modo === 'sons'
-                      ? 'bg-accent/20 border-accent text-accent font-semibold'
-                      : 'bg-card2 border-border text-muted hover:text-white'
-                  }`}
-                  title="Fica só a música e os efeitos dos trechos; a voz e o canto vão fora. Serve para tirar narração/comentarista e colocar sua própria voz. ATENÇÃO: este modo MANTÉM a música original, inclusive com copyright — não protege de claim."
-                >
-                  🔊 Só os sons (joga a voz fora)
-                </button>
-                {ranking.limpar_audio_modo === 'sons' && (
-                  <p className="text-[9px] leading-snug text-muted/80 px-0.5">
-                    Este modo mantém a música original — inclusive com copyright.
-                    Não protege de claim.
-                  </p>
-                )}
-              </div>
-            )}
+            {/* "Separar áudio dos trechos" (limpar_audio / limpar_audio_modo) foi
+                desativado no backend (AUDIO_CLEANER_ENABLED=False, Demucs removido). */}
           </div>
         </div>
       </div>
@@ -405,8 +383,8 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
           {RANKING_ESTILOS_LEGENDA.map(e => (
             <button
               key={e}
-              onClick={() => handleChange({ legenda: { ...ranking.legenda, estilo: e } })}
-              className={`px-3 py-2 rounded-lg text-sm font-medium border transition-all cursor-pointer ${
+              onClick={() => handleChange({ legenda: { ativa: ranking.legenda?.ativa ?? false, estilo: e } })}
+              className={`px-3 py-2 rounded-md text-sm font-medium border transition-all cursor-pointer ${
                 ranking.legenda?.estilo === e
                   ? 'bg-accent/20 border-accent text-accent'
                   : 'border-border text-muted hover:border-accent hover:text-white'
@@ -422,7 +400,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
             type="checkbox"
             className="w-4 h-4 rounded border-border accent-accent"
             checked={ranking.legenda?.ativa ?? false}
-            onChange={e => handleChange({ legenda: { ...ranking.legenda, ativa: e.target.checked } })}
+            onChange={e => handleChange({ legenda: { ativa: e.target.checked, estilo: ranking.legenda?.estilo ?? RANKING_ESTILOS_LEGENDA[0] } })}
           />
           <span className="text-xs text-muted">Ativar legendas (Geral)</span>
         </label>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { ExternalLink, GripVertical, ArrowUp, ArrowDown } from 'lucide-react'
+import { ExternalLink, ArrowUp, ArrowDown } from 'lucide-react'
 import type { RankingItem, OverlayInfo } from '../api'
 import { api } from '../api'
 
@@ -17,7 +17,7 @@ interface Props {
   onMoveDown?: () => void
 }
 
-export default function RankingItemCard({ item, pos, total, rankingId, isActive, onClick, overlays, onItemChange, onRefresh, onMoveUp, onMoveDown }: Props) {
+export default function RankingItemCard({ item, pos, rankingId, isActive, onClick, onItemChange, onMoveUp, onMoveDown }: Props) {
   const [linkDraft, setLinkDraft] = useState(item.link)
   const [checking, setChecking] = useState(false)
 
@@ -42,13 +42,13 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
 
   return (
     <div 
-      className={`card p-3 space-y-2 cursor-pointer transition-colors ${isActive ? 'border-accent bg-accent/5 ring-1 ring-accent/30' : 'hover:border-muted'}`}
+      className={`card p-3 space-y-2 cursor-pointer transition-colors ${isActive ? 'border-accent bg-accent/5 ring-1 ring-accent/30 shadow-glow-sm' : 'hover:border-accent/50'}`}
       onClick={onClick}
     >
       <div className="flex items-center gap-2">
-        <span className="text-accent font-bold text-sm font-mono w-8">{item.posicao}º</span>
+        <span className={`font-bold text-sm font-mono w-8 ${isActive ? 'text-cyan' : 'text-accent'}`}>{item.posicao}º</span>
         <input
-          className="flex-1 px-3 py-2 rounded-lg bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
+          className="flex-1 px-3 py-2 rounded-md bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
           value={linkDraft}
           onChange={e => setLinkDraft(e.target.value)}
           onBlur={handleLinkBlur}
@@ -70,7 +70,7 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
       <div className="space-y-1">
         <label className="text-xs text-muted">Título do item</label>
         <input
-          className="w-full px-3 py-2 rounded-lg bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
+          className="w-full px-3 py-2 rounded-md bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors"
           value={item.titulo_item || ''}
           onChange={e => onItemChange(pos, { titulo_item: e.target.value })}
           placeholder="Ex: Jogada insana do Messi"
@@ -81,8 +81,8 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
       <div className="space-y-1 pt-1">
         <div className="flex items-center justify-between">
           <label className="text-xs text-muted">Recorte do vídeo (s)</label>
-          <span className="text-xs font-mono text-accent font-medium">
-            {item.trim_inicio_s.toFixed(1)}s — {item.trim_fim_s.toFixed(1)}s
+          <span className="text-xs font-mono text-cyan font-medium">
+            {item.trim_inicio_s.toFixed(1)}s a {item.trim_fim_s.toFixed(1)}s
           </span>
         </div>
         
@@ -91,10 +91,10 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
           return (
           <div className="relative h-6 flex items-center group">
             {/* Base track */}
-            <div className="absolute w-full h-1.5 bg-card2 rounded-full overflow-hidden">
+            <div className="absolute w-full h-1.5 bg-card2 rounded-full overflow-hidden border border-border/60">
                {/* Highlight track */}
                <div 
-                  className="absolute h-full bg-accent transition-all duration-75"
+                  className="absolute h-full bg-cyan shadow-[0_0_8px_rgba(0,187,255,0.75)] transition-all duration-75"
                   style={{
                     left: `${(item.trim_inicio_s / durMax) * 100}%`,
                     width: `${((item.trim_fim_s - item.trim_inicio_s) / durMax) * 100}%`
@@ -114,7 +114,7 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
                 const val = Number(e.target.value)
                 if (val < item.trim_fim_s) onItemChange(pos, { trim_inicio_s: val })
               }}
-              className="absolute w-full appearance-none bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-md cursor-grab active:cursor-grabbing"
+              className="absolute w-full appearance-none bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-[#00bbff] [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_8px_rgba(0,187,255,0.8)] cursor-grab active:cursor-grabbing"
             />
             {/* Slider End */}
             <input
@@ -128,7 +128,7 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
                 const val = Number(e.target.value)
                 if (val > item.trim_inicio_s) onItemChange(pos, { trim_fim_s: val })
               }}
-              className="absolute w-full appearance-none bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-md cursor-grab active:cursor-grabbing"
+              className="absolute w-full appearance-none bg-transparent pointer-events-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-[#00bbff] [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:shadow-[0_0_8px_rgba(0,187,255,0.8)] cursor-grab active:cursor-grabbing"
             />
           </div>
         );
@@ -138,7 +138,7 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
       <div className="space-y-1">
         <label className="text-xs text-muted">Narração personalizada</label>
         <textarea
-          className="w-full px-3 py-2 rounded-lg bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors resize-none"
+          className="w-full px-3 py-2 rounded-md bg-card2 border border-border text-white text-sm outline-none focus:border-accent transition-colors resize-none"
           rows={2}
           value={item.narracao_texto || ''}
           onChange={e => onItemChange(pos, { narracao_texto: e.target.value })}
@@ -152,14 +152,14 @@ export default function RankingItemCard({ item, pos, total, rankingId, isActive,
           <div className="space-y-1">
             <div className="flex items-center justify-between">
               <label className="text-[11px] text-muted">Posição do vídeo (Y)</label>
-              <span className="text-accent text-[10px] font-mono">{item.video_y ?? 0}px</span>
+              <span className="text-cyan text-[10px] font-mono">{item.video_y ?? 0}px</span>
             </div>
             <input
               type="range" min={-800} max={800}
               value={item.video_y ?? 0}
               onPointerDown={onClick}
               onChange={e => onItemChange(pos, { video_y: Number(e.target.value) })}
-              className="w-full accent-accent cursor-pointer"
+              className="w-full neon-range cursor-pointer"
             />
           </div>
 

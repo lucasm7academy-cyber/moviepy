@@ -3,11 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import random
 import sys
 import tempfile
+import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +21,9 @@ try:
 except Exception:
     pass
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -67,7 +70,7 @@ class _FiltroLogPolling(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(_FiltroLogPolling())
-from video_processor import GPU_AVAILABLE, CODEC_VIDEO, gpu_info, processar_video, proximo_titulo, extrair_frame, obter_duracao
+from video_processor import GPU_AVAILABLE, CODEC_VIDEO, gpu_info, processar_video, proximo_titulo, extrair_frame, extrair_frame_ex, obter_duracao
 from viral_fetcher import buscar_videos_virais
 import drive_uploader
 import pastas
@@ -93,18 +96,28 @@ os.makedirs(OUTPUT_DIR,   exist_ok=True)
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 os.makedirs(FRAMES_DIR,   exist_ok=True)
 
+# ── Frontend buildado (frontend/dist) na mesma origem do backend ──────────────
+# O app desktop abre http://127.0.0.1:8090 direto no Edge/Chrome --app, sem
+# Vite dev. `ROOT` é a pasta do projeto (pai de backend/), então o caminho
+# funciona independente do cwd usado para subir o servidor.
+FRONTEND_DIST = os.path.join(ROOT, "frontend", "dist")
+_FRONTEND_ASSETS = os.path.join(FRONTEND_DIST, "assets")
+if os.path.isdir(_FRONTEND_ASSETS):
+    app.mount("/assets", StaticFiles(directory=_FRONTEND_ASSETS), name="frontend-assets")
+
 
 def _extrair_video_id(url: str) -> str | None:
     """Extrai o video_id do URL (YouTube, Instagram)."""
     if not url:
         return None
     # YouTube
-    if "shorts/" in url:
-        return url.split("shorts/")[-1].split("?")[0].split("&")[0]
+    for marca in ("shorts/", "embed/", "live/"):
+        if marca in url:
+            return url.split(marca)[-1].split("?")[0].split("&")[0].split("/")[0]
     if "v=" in url:
-        return url.split("v=")[-1].split("&")[0]
+        return url.split("v=")[-1].split("&")[0].split("?")[0].split("/")[0]
     if "youtu.be/" in url:
-        return url.split("youtu.be/")[-1].split("?")[0]
+        return url.split("youtu.be/")[-1].split("?")[0].split("&")[0].split("/")[0]
     # Instagram
     if "/reel/" in url:
         return url.split("/reel/")[-1].split("/")[0].split("?")[0].split("&")[0]
@@ -118,17 +131,6 @@ def _cleanup_download(url: str | None) -> list[str]:
     Apaga apenas o arquivo cru baixado (downloads/<id>.mp4) após upload OK.
     O vídeo final em clips/ NÃO é apagado — fica preservado localmente.
     Devolve lista de paths removidos.
-
-    Leva junto o cache da limpeza de áudio (`*_stem_<modo>.wav` e, no ranking,
-    `*_limpo_<modo>.mp4`). Ele só existe para poupar GPU em re-render do MESMO
-    trecho; sem o mp4 cru o re-render baixa de novo de todo jeito, então guardar
-    o áudio separado aqui só acumularia arquivo órfão.
-
-    Os globs usam o vid_id no meio do nome de propósito: os dois pipelines
-    nomeiam diferente (`<id>_0.00_12.00_stem_voz` e `rk_<id>_0_12_stem_voz`) e um
-    padrão ancorado no início perderia o do ranking. E terminam em `_*` para
-    pegar os dois modos — `voz` e `sons` geram arquivos separados, os dois
-    precisam ser limpos.
     """
     removidos = []
     vid_id = _extrair_video_id(url or "")
@@ -140,14 +142,6 @@ def _cleanup_download(url: str | None) -> list[str]:
                 removidos.append(cru)
             except OSError as e:
                 print(f"[cleanup] falha apagando download {cru}: {e}")
-
-        for padrao in (f"*{vid_id}*_stem_*.wav", f"*{vid_id}*_limpo_*.mp4"):
-            for p in Path(DOWNLOAD_DIR).glob(padrao):
-                try:
-                    p.unlink()
-                    removidos.append(str(p))
-                except OSError as e:
-                    print(f"[cleanup] falha apagando cache de audio {p}: {e}")
     return removidos
 
 # ── Estado em memória ─────────────────────────────────────────────────────────
@@ -159,6 +153,131 @@ _processing = False  # mantido para compatibilidade
 # Ranking (Top N) — fila dedicada
 lista_rankings: list[dict] = []
 _ranking_worker_task: asyncio.Task | None = None
+
+# ── Persistência do estado em disco ───────────────────────────────────────────
+# `lista_videos`/`lista_rankings` vivem em memória; sem isso um reinício do
+# backend apagava filas e projetos (e o app seguia com um rid que
+# virava 404). O estado é salvo em backend/estado.json por um loop no startup
+# sempre que muda e uma última vez no shutdown; a gravação é atômica
+# (arquivo temporário + os.replace).
+
+ESTADO_ARQ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "estado.json")
+_INTERVALO_PERSISTENCIA_S = 1.5
+_ultimo_estado_salvo: str | None = None
+_persistencia_task: asyncio.Task | None = None
+
+_STATUS_VIDEO_EM_EXECUCAO = (
+    "na_fila", "processando", "baixando", "convertendo", "exportando",
+)
+_STATUS_RANKING_EM_EXECUCAO = ("na_fila", "processando", "processando_itens")
+
+
+def _normalizar_estado_carregado(videos: list[dict], rankings: list[dict]) -> None:
+    """Solta status presos numa execução anterior à do processo atual.
+
+    Nenhum worker está rodando para um item carregado do disco; deixá-lo em
+    'na_fila'/'processando' faria a interface achar que ele vai andar sozinho
+    (ou travaria a edição com 409). Campos desconhecidos são preservados.
+    """
+    for v in videos:
+        if v.get("status") in _STATUS_VIDEO_EM_EXECUCAO:
+            v["status"] = "editando"
+    for rk in rankings:
+        if rk.get("status") in _STATUS_RANKING_EM_EXECUCAO:
+            rk["status"] = "editando"
+
+
+def _estado_atual_json() -> str:
+    """JSON canônico do estado (sem timestamp) para detectar mudanças."""
+    return json.dumps(
+        {"videos": lista_videos, "rankings": lista_rankings},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def _salvar_estado() -> bool:
+    """Grava lista_videos/lista_rankings em ESTADO_ARQ de forma atômica."""
+    global _ultimo_estado_salvo
+    try:
+        videos_json = json.dumps(lista_videos, ensure_ascii=False, separators=(",", ":"))
+        rankings_json = json.dumps(lista_rankings, ensure_ascii=False, separators=(",", ":"))
+    except Exception as e:
+        # Um worker pode estar mutando um dicionário durante o dump; tenta de
+        # novo no próximo ciclo em vez de derrubar o loop.
+        print(f"[estado] falha ao serializar estado: {e}")
+        return False
+
+    snapshot = '{"videos":' + videos_json + ',"rankings":' + rankings_json + "}"
+    salvo_em = datetime.now().astimezone().isoformat(timespec="seconds")
+    conteudo = snapshot[:-1] + ',"salvo_em":' + json.dumps(salvo_em) + "}"
+
+    tmp = None
+    try:
+        pasta = os.path.dirname(os.path.abspath(ESTADO_ARQ)) or "."
+        os.makedirs(pasta, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".estado_", suffix=".tmp", dir=pasta)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(conteudo)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, ESTADO_ARQ)
+        tmp = None
+        _ultimo_estado_salvo = snapshot
+        return True
+    except Exception as e:
+        print(f"[estado] falha ao salvar {ESTADO_ARQ}: {e}")
+        return False
+    finally:
+        if tmp:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _carregar_estado() -> None:
+    """Carrega ESTADO_ARQ (se existir) nas listas globais; ignora inválido/vazio."""
+    if not os.path.isfile(ESTADO_ARQ):
+        return
+    try:
+        with open(ESTADO_ARQ, "r", encoding="utf-8") as f:
+            bruto = f.read()
+        if not bruto.strip():
+            print(f"[estado] {ESTADO_ARQ} vazio — ignorado")
+            return
+        dados = json.loads(bruto)
+        if not isinstance(dados, dict):
+            raise ValueError("conteúdo não é um objeto JSON")
+        videos = dados.get("videos", [])
+        rankings = dados.get("rankings", [])
+        if not isinstance(videos, list) or not isinstance(rankings, list):
+            raise ValueError("'videos' e 'rankings' devem ser listas")
+        videos = [v for v in videos if isinstance(v, dict)]
+        rankings = [r for r in rankings if isinstance(r, dict)]
+        _normalizar_estado_carregado(videos, rankings)
+        lista_videos[:] = videos
+        lista_rankings[:] = rankings
+        print(f"[estado] carregado de {ESTADO_ARQ}: {len(videos)} vídeo(s), {len(rankings)} ranking(s)")
+    except Exception as e:
+        print(f"[estado] falha ao carregar {ESTADO_ARQ}: {e} — ignorado")
+
+
+async def _loop_persistencia_estado():
+    """Salva o estado em disco sempre que ele muda (a cada ~1,5s)."""
+    while True:
+        try:
+            await asyncio.sleep(_INTERVALO_PERSISTENCIA_S)
+            atual = _estado_atual_json()
+            if atual != _ultimo_estado_salvo:
+                await asyncio.to_thread(_salvar_estado)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            print(f"[estado] erro no loop de persistência: {e}")
+
+
+_carregar_estado()
 
 # ── WebSocket manager ─────────────────────────────────────────────────────────
 
@@ -175,13 +294,19 @@ class WSManager:
 
     async def broadcast(self, data: dict):
         dead = []
-        for ws in self.connections:
+        for ws in list(self.connections):
             try:
-                await ws.send_json(data)
+                # Se um cliente (aba/janela fechada ou travada) parar de ler, o
+                # send_json podia ficar pendurado e congelar o event loop inteiro
+                # (todas as rotas HTTP param). Um timeout por envio evita isso.
+                await asyncio.wait_for(ws.send_json(data), timeout=1.5)
             except Exception:
                 dead.append(ws)
         for ws in dead:
-            self.connections.remove(ws)
+            try:
+                self.connections.remove(ws)
+            except ValueError:
+                pass
 
 
 manager = WSManager()
@@ -339,6 +464,13 @@ async def _background_ranking_worker():
             rk["finished_at"] = None
             rk["elapsed_ms"] = None
             emit_fn = _criar_ranking_emit(rk)
+            erros_itens: list[str] = []
+
+            def emit_com_motivo(ev: dict) -> None:
+                if isinstance(ev, dict) and ev.get("type") == "item_erro" and ev.get("message"):
+                    erros_itens.append(str(ev["message"]))
+                emit_fn(ev)
+
             await manager.broadcast({
                 "type": "ranking_status", "id": rk["id"], "ranking_id": rk["id"],
                 "value": "processando", "started_at": now_start,
@@ -347,7 +479,7 @@ async def _background_ranking_worker():
 
             try:
                 path = await asyncio.wait_for(
-                    asyncio.to_thread(ranking_p.montar_ranking, rk, emit_fn),
+                    asyncio.to_thread(ranking_p.montar_ranking, rk, emit_com_motivo),
                     timeout=PER_ITEM_TIMEOUT_S * max(1, len(rk.get("itens", []))),
                 )
             except asyncio.TimeoutError:
@@ -363,7 +495,8 @@ async def _background_ranking_worker():
 
             if not path:
                 rk["status"] = "erro"
-                await manager.broadcast({"type": "ranking_error", "id": rk["id"], "ranking_id": rk["id"], "message": "Falha na geração final do vídeo"})
+                detalhe = erros_itens[-1] if erros_itens else "Falha na geração final do vídeo"
+                await manager.broadcast({"type": "ranking_error", "id": rk["id"], "ranking_id": rk["id"], "message": detalhe})
                 await manager.broadcast({"type": "ranking_status", "id": rk["id"], "ranking_id": rk["id"], "value": "erro"})
                 continue
 
@@ -465,8 +598,6 @@ class RankingModel(BaseModel):
     transicao_sfx:   str = "none"
     trilha_fundo:    str | None = None
     trilha_modo:     str = "50_50"
-    limpar_audio:    bool = False
-    limpar_audio_modo: str = "voz"
     hook:            dict | None = None
     outro:           dict | None = None
     legenda:         dict | None = None
@@ -497,8 +628,6 @@ class UpdateVideoRequest(BaseModel):
     hook_som_saida:  str             | None = None
     musica_fundo:    str             | None = None
     musica_modo:     str             | None = None
-    limpar_audio:    bool            | None = None
-    limpar_audio_modo: str           | None = None
     trim_inicio_s:   float           | None = None
     trim_fim_s:      float           | None = None
 
@@ -547,8 +676,6 @@ def add_video(req: AddVideoRequest):
         "hook_som_saida":   HOOK_SOM_SAIDA_DEFAULT,
         "musica_fundo":   "none",
         "musica_modo":    "100_musica",
-        "limpar_audio":   False,
-        "limpar_audio_modo": "voz",
         "trim_inicio_s":  0.0,
         "trim_fim_s":     duracao if (duracao and duracao > 0) else 12.0,
         "status":         "editando",
@@ -594,8 +721,6 @@ def update_video(idx: int, req: UpdateVideoRequest):
     if req.hook_som_saida   is not None: lista_videos[idx]["hook_som_saida"]   = req.hook_som_saida
     if req.musica_fundo    is not None: lista_videos[idx]["musica_fundo"]   = req.musica_fundo
     if req.musica_modo     is not None: lista_videos[idx]["musica_modo"]    = req.musica_modo
-    if req.limpar_audio    is not None: lista_videos[idx]["limpar_audio"]   = req.limpar_audio
-    if req.limpar_audio_modo is not None: lista_videos[idx]["limpar_audio_modo"] = req.limpar_audio_modo
     if req.trim_inicio_s   is not None: lista_videos[idx]["trim_inicio_s"]  = req.trim_inicio_s
     if req.trim_fim_s      is not None: lista_videos[idx]["trim_fim_s"]     = req.trim_fim_s
     return lista_videos[idx]
@@ -655,8 +780,6 @@ def search_viral(req: SearchRequest):
             "hook_som_saida":   HOOK_SOM_SAIDA_DEFAULT,
             "musica_fundo":   "none",
             "musica_modo":    "100_musica",
-            "limpar_audio":   False,
-            "limpar_audio_modo": "voz",
             "status":         "editando",
             "processado":     False,
         }
@@ -925,29 +1048,44 @@ def delete_overlay(key: str):
     return {"ok": True, "deleted": key}
 
 
-@app.get("/api/titles/random")
-def random_title():
-    from video_processor import proximo_titulo
-    return {"title": proximo_titulo()}
-
-@app.get("/api/hooks/random")
-def random_hook():
-    from video_processor import proximo_gancho
-    return {"hook": proximo_gancho()}
-
-
 @app.get("/api/frame")
 def get_frame(url: str, t: float = 3.0):
     """Extrai (e cacheia) 1 frame do vídeo para o tempo t no preview. Roda em threadpool
-    (def sync) — não bloqueia a fila de processamento."""
+    (def sync) — não bloqueia a fila de processamento.
+
+    Só o frame real extraído pelo ffmpeg é cacheado como `{vid}_t{t}.jpg`. A
+    thumbnail de fallback (Shorts restritos etc.) vai para `{vid}_thumb.jpg`
+    e não envenena o cache de um tempo específico.
+    """
     vid = _extrair_video_id(url)
     if not vid:
         raise HTTPException(400, "URL inválida")
     cache = os.path.join(FRAMES_DIR, f"{vid}_t{t:.1f}.jpg")
-    if not os.path.exists(cache):
-        ok = extrair_frame(url, cache, t=t)
-        if not ok or not os.path.exists(cache):
-            raise HTTPException(404, "Frame indisponível")
+    if os.path.exists(cache):
+        return FileResponse(cache, media_type="image/jpeg")
+
+    os.makedirs(FRAMES_DIR, exist_ok=True)
+    tmp = os.path.join(FRAMES_DIR, f"{vid}_tmp_{uuid.uuid4().hex}.jpg")
+    ok, origem = extrair_frame_ex(url, tmp, t=t)
+    if not ok or not os.path.exists(tmp):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise HTTPException(404, "Frame indisponível")
+
+    if origem == "thumb":
+        thumb_cache = os.path.join(FRAMES_DIR, f"{vid}_thumb.jpg")
+        try:
+            os.replace(tmp, thumb_cache)
+        except OSError:
+            thumb_cache = tmp
+        return FileResponse(thumb_cache, media_type="image/jpeg")
+
+    try:
+        os.replace(tmp, cache)
+    except OSError:
+        cache = tmp
     return FileResponse(cache, media_type="image/jpeg")
 
 
@@ -1026,6 +1164,8 @@ def list_music():
         if ext.lower() in exts:
             files.append({"id": name, "file": f, "label": name.replace("_", " ").title()})
     return sorted(files, key=lambda x: x["id"])
+
+
 # ── Ranking (Top N) ────────────────────────────────────────────────────────────
 
 class CreateRankingRequest(BaseModel):
@@ -1039,8 +1179,6 @@ class CreateRankingRequest(BaseModel):
     legendar_titulo_geral: bool = False
     trilha_fundo:  str | None = None
     trilha_modo:   str | None = RANKING_TRILHA_MODO_DEFAULT
-    limpar_audio:  bool = False
-    limpar_audio_modo: str = "voz"
     tipo:          str = "ranking"
 
 
@@ -1101,8 +1239,6 @@ def criar_ranking(req: CreateRankingRequest):
         "transicao_sfx": random.choice(RANKING_TRANSICAO_SFX_POOL),
         "trilha_fundo": req.trilha_fundo,
         "trilha_modo": req.trilha_modo or RANKING_TRILHA_MODO_DEFAULT,
-        "limpar_audio": req.limpar_audio,
-        "limpar_audio_modo": req.limpar_audio_modo,
         "hook": None,
         "outro": {"texto": RANKING_OUTRO_DEFAULT_TEXTO, "estilo": RANKING_OUTRO_DEFAULT},
         "legenda": {"ativa": False, "estilo": "AMARELO_CLASSICO"},
@@ -1115,7 +1251,7 @@ def criar_ranking(req: CreateRankingRequest):
         "titulo_borda": True,
         "itens_y": 820,
         "esquema_cores": "colorido",
-        "layout_modo": "horizontal",
+        "layout_modo": "auto",
     }
     lista_rankings.append(rk)
     return rk
@@ -1147,10 +1283,11 @@ def editar_ranking(rid: str, req: dict):
     _exigir_editavel(rk)
     campos = ["titulo_geral", "ordem", "quantidade", "overlay", "narrar_titulo_geral", "legendar_titulo_geral",
               "narrar_titulos_itens", "transicao_tipo", "transicao_sfx", "trilha_fundo", "trilha_modo",
-              "limpar_audio", "limpar_audio_modo",
               "hook", "outro", "legenda", "status", "title_y", "font", "cor_titulo", "titulo_borda", "itens_y", "esquema_cores", "layout_modo"]
     for c in campos:
         if c in req and req[c] is not None:
+            if c == "layout_modo" and req[c] not in ("auto", "horizontal", "shorts"):
+                continue
             rk[c] = req[c]
             
     # Ajustar quantidade de itens se alterou
@@ -1176,7 +1313,7 @@ def remover_ranking(rid: str):
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
     _exigir_editavel(rk)
-    lista_rankings = [r for r in lista_rankings if r["id"] != rid]
+    lista_rankings = [r for r in lista_rankings if r.get("id") != rid]
     return {"ok": True}
 
 
@@ -1190,46 +1327,105 @@ def ranking_item_duracao(req: dict):
     return {"duracao": dur}
 
 
+def _duracao_original_payload(valor) -> float | None:
+    """Valida `duracao_original_s` vindo do painel/extensão.
+
+    Aceita número (ou string numérica) finito > 0 dentro de um limite
+    plausível. Qualquer outra coisa vira None e o backend busca a duração.
+    """
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        dur = float(str(valor).strip().replace(",", ".")) if isinstance(valor, str) else float(valor)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(dur) or dur <= 0 or dur > 604800:
+        return None
+    return dur
+
+
 @app.post("/api/ranking/{rid}/items/{posicao}")
 def definir_item(rid: str, posicao: int, req: dict):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
     _exigir_editavel(rk)
-    item = next((it for it in rk["itens"] if it["posicao"] == posicao), None)
+    item = next((it for it in rk.get("itens", []) if it.get("posicao") == posicao), None)
     if not item:
         raise HTTPException(404, "Posição não encontrada")
     old_link = item.get("link", "")
     new_link = (req.get("link") or "").strip()
     link_changed = bool(new_link and new_link != old_link)
+    dur_payload = _duracao_original_payload(req.get("duracao_original_s"))
 
     for campo in ["link", "trim_inicio_s", "trim_fim_s", "titulo_item", "video_y",
                   "overlay", "filtro", "narracao_texto", "thumb_cache", "transicao_sfx", "transicao_tipo"]:
+        if campo == "link":
+            continue  # link vazio no request não apaga o link já salvo
         if campo in req and req[campo] is not None:
             item[campo] = req[campo]
-            
+    if new_link:
+        item["link"] = new_link
+
     if "tarja" in req and req["tarja"] is not None:
         item["tarja"] = req["tarja"]
 
-    # Valida link + busca duração
+    # Valida link + busca duração. `duracao_original_s` no payload evita um
+    # yt-dlp a cada save (painel/extensão já busca a duração do player); link
+    # inalterado com duração já salva também não refaz a busca.
+    dur = None
+    validar_trim = False
     if new_link:
-        if link_changed or not item.get("duracao_original_s"):
+        validar_trim = True
+        if dur_payload is not None:
+            dur = dur_payload
+            item["duracao_original_s"] = dur
+            item["status_link"] = "ok"
+        elif link_changed or not item.get("duracao_original_s"):
             dur = obter_duracao(new_link)
             item["duracao_original_s"] = dur
             item["status_link"] = "ok" if (dur and dur > 0) else "invalido"
         else:
             dur = item.get("duracao_original_s")
+    elif dur_payload is not None and old_link:
+        validar_trim = True
+        dur = dur_payload
+        item["duracao_original_s"] = dur
+        item["status_link"] = "ok"
 
+    if validar_trim:
+        # Defaults de trim quando o link mudou e o request não trouxe o campo.
         if link_changed:
-            if "trim_inicio_s" not in req or req["trim_inicio_s"] is None:
+            if req.get("trim_inicio_s") is None:
                 item["trim_inicio_s"] = 0.0
-            if "trim_fim_s" not in req or req["trim_fim_s"] is None:
+            if req.get("trim_fim_s") is None:
                 item["trim_fim_s"] = float(dur) if dur else rk.get("duracao_fixa_s", 12.0)
-        else:
-            if not item["trim_fim_s"] or item["trim_fim_s"] <= item["trim_inicio_s"]:
-                item["trim_fim_s"] = float(dur) if dur else rk.get("duracao_fixa_s", 12.0)
-            elif dur and item["trim_fim_s"] > dur:
-                item["trim_fim_s"] = float(dur)
+
+        # Sanitiza o trim contra a duração real, inclusive quando o link mudou
+        # e o request trouxe trim explícito (Shorts ~15-60s: o fallback do
+        # service worker "início + 5s" pode passar do fim do vídeo).
+        try:
+            trim_ini = float(item.get("trim_inicio_s") or 0.0)
+            trim_fim = float(item.get("trim_fim_s") or 0.0)
+        except (TypeError, ValueError):
+            trim_ini, trim_fim = 0.0, 0.0
+        if trim_ini < 0:
+            trim_ini = 0.0
+        if dur and dur > 0:
+            dur_f = float(dur)
+            if trim_ini > dur_f:
+                trim_ini = dur_f
+            if trim_fim > dur_f or trim_fim <= trim_ini:
+                trim_fim = dur_f
+                if trim_fim <= trim_ini:
+                    trim_ini = max(0.0, dur_f - min(1.0, dur_f))
+                    trim_fim = dur_f
+        elif trim_fim <= trim_ini:
+            trim_fim = float(rk.get("duracao_fixa_s") or 12.0)
+            if trim_fim <= trim_ini:
+                trim_fim = trim_ini + 5.0
+        item["trim_inicio_s"] = trim_ini
+        item["trim_fim_s"] = trim_fim
     return item
 
 
@@ -1281,7 +1477,7 @@ def reordenar_ranking(rid: str, req: dict):
     nova_ordem = req.get("order") or []
     if not nova_ordem:
         return rk
-    por_pos = {it["posicao"]: it for it in rk["itens"]}
+    por_pos = {it.get("posicao"): it for it in rk.get("itens", [])}
     novos = []
     for novo_idx, velha_pos in enumerate(nova_ordem, start=1):
         it = por_pos.get(velha_pos)
@@ -1298,6 +1494,46 @@ def enfileirar_ranking(rid: str):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
+
+    tipo = rk.get("tipo", "ranking")
+    nome = "A montagem" if tipo == "montagem" else "O ranking"
+    st = rk.get("status")
+    if st == "na_fila":
+        raise HTTPException(409, f"{nome} já está na fila.")
+    if st == "processando":
+        raise HTTPException(409, f"{nome} já está renderizando.")
+    if st == "enviando_drive":
+        raise HTTPException(409, f"{nome} está enviando para o Drive.")
+    if rk.get("processado") or st == "concluido":
+        raise HTTPException(409, f"{nome} já foi processado. Use Reprocessar para gerar de novo.")
+
+    # Valida os itens antes de enfileirar: sem isso o worker só falhava depois
+    # com um erro genérico. Uma sobra vazia no fim (artefato do Enter) é
+    # descartada, igual ao montar_ranking.
+    itens = sorted(rk.get("itens", []), key=lambda it: it.get("posicao", 0))
+    while itens and not (itens[-1].get("link") or "").strip():
+        itens = itens[:-1]
+    if not itens:
+        raise HTTPException(
+            400,
+            f"{nome} não tem nenhum item com link. Adicione ao menos um vídeo antes de gerar.",
+        )
+    if tipo == "montagem":
+        if not any((it.get("link") or "").strip() for it in itens):
+            raise HTTPException(
+                400,
+                "A montagem não tem nenhum corte com link. Adicione ao menos um vídeo antes de gerar.",
+            )
+    else:
+        sem_link = [it.get("posicao") for it in itens if not (it.get("link") or "").strip()]
+        if sem_link:
+            pos_str = ", ".join(str(p) for p in sem_link)
+            raise HTTPException(
+                400,
+                f"Posição(ões) sem link no ranking: {pos_str}. "
+                "Preencha o link ou remova o item antes de gerar.",
+            )
+
     rk["status"] = "na_fila"
     rk["processado"] = False
     return {"ok": True, "ranking": rk}
@@ -1347,7 +1583,7 @@ def ranking_frame(rid: str, posicao: int = 1, t: float = 3.0):
     rk = _buscar_ranking(rid)
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
-    item = next((it for it in rk["itens"] if it["posicao"] == posicao), None)
+    item = next((it for it in rk.get("itens", []) if it.get("posicao") == posicao), None)
     if not item or not item.get("link"):
         raise HTTPException(400, "item sem link")
     fd, out = tempfile.mkstemp(suffix=".jpg", prefix="rk_frame_")
@@ -1359,7 +1595,7 @@ def ranking_frame(rid: str, posicao: int = 1, t: float = 3.0):
 
 def _buscar_ranking(rid: str) -> dict | None:
     for rk in lista_rankings:
-        if rk["id"] == rid:
+        if rk.get("id") == rid:
             return rk
     return None
 
@@ -1395,14 +1631,85 @@ async def ws_progress(ws: WebSocket):
         manager.disconnect(ws)
 
 
+# ── Frontend buildado (SPA) ────────────────────────────────────────────────────
+# Deve ficar depois das rotas /api e /ws para não engolir nenhuma delas.
+
+# "voz" continua reservado para que caminhos desse prefixo respondam 404 em vez
+# de cair no fallback do SPA.
+_PREFIXOS_RESERVADOS = ("api", "ws", "voz")
+
+
+def _frontend_arquivo(rel: str) -> str | None:
+    """Resolve um arquivo dentro de frontend/dist, bloqueando path traversal."""
+    base = os.path.realpath(FRONTEND_DIST)
+    alvo = os.path.realpath(os.path.join(base, rel))
+    if alvo != base and alvo.startswith(base + os.sep) and os.path.isfile(alvo):
+        return alvo
+    return None
+
+
+def _resposta_spa(full_path: str = "") -> Response:
+    primeira = full_path.split("/", 1)[0]
+    if primeira in _PREFIXOS_RESERVADOS:
+        raise HTTPException(404, "Not found")
+
+    if full_path:
+        arquivo = _frontend_arquivo(full_path)
+        if arquivo:
+            if os.path.basename(arquivo) == "index.html":
+                return FileResponse(arquivo, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+            return FileResponse(arquivo)
+
+    index = os.path.join(FRONTEND_DIST, "index.html")
+    if os.path.isfile(index):
+        return FileResponse(index, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Frontend não buildado. Rode 'npm run build' em frontend/."},
+    )
+
+
+@app.get("/")
+async def spa_root():
+    return _resposta_spa()
+
+
+@app.get("/{full_path:path}")
+async def spa_fallback(full_path: str):
+    return _resposta_spa(full_path)
+
+
 # ── Startup (inicia worker contínuo) ────────────────────────────────────────────
 
 @app.on_event("startup")
 async def _start_worker():
-    global _queue_worker_task, _ranking_worker_task
+    global _queue_worker_task, _ranking_worker_task, _persistencia_task
     _queue_worker_task = asyncio.create_task(_background_queue_worker())
     _ranking_worker_task = asyncio.create_task(_background_ranking_worker())
+    _persistencia_task = asyncio.create_task(_loop_persistencia_estado())
     print("[worker] fila contínua (vídeos + rankings) iniciada")
+
+
+@app.on_event("shutdown")
+async def _shutdown_workers():
+    global _queue_worker_task, _ranking_worker_task, _persistencia_task
+    if _persistencia_task and not _persistencia_task.done():
+        _persistencia_task.cancel()
+        try:
+            await _persistencia_task
+        except (asyncio.CancelledError, Exception):
+            pass
+    for task in (_queue_worker_task, _ranking_worker_task):
+        if task and not task.done():
+            task.cancel()
+    _queue_worker_task = None
+    _ranking_worker_task = None
+    _persistencia_task = None
+    try:
+        await asyncio.to_thread(_salvar_estado)
+    except Exception as e:
+        print(f"[estado] falha ao salvar no shutdown: {e}")
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────

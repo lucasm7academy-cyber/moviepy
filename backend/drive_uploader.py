@@ -16,16 +16,23 @@ import os
 import sys
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
-from googleapiclient.http import MediaFileUpload
+if TYPE_CHECKING:
+    from google.oauth2.credentials import Credentials
 
 import config
+
+
+def _erro_sem_pacotes_google(causa: ImportError) -> ImportError:
+    erro = ImportError(
+        "Pacotes Google não instalados (google-auth, google-auth-oauthlib, "
+        "google-api-python-client). O upload ao Drive está congelado "
+        "(DRIVE_UPLOAD_ENABLED=False); reinstale esses pacotes só se for "
+        "reativar o Drive."
+    )
+    erro.__cause__ = causa
+    return erro
 
 
 # ── Config ────────────────────────────────────────────────────────────────────
@@ -56,8 +63,15 @@ _folder_id   = None
 _lock        = threading.RLock()   # RLock: reentrante. _garantir_pasta chama _service_singleton — ambos pegam o mesmo lock.
 
 
-def _autenticar() -> Credentials:
+def _autenticar() -> "Credentials":
     """Devolve Credentials válidas: refresh ou OAuth flow no browser."""
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+        from google_auth_oauthlib.flow import InstalledAppFlow
+    except ImportError as e:
+        raise _erro_sem_pacotes_google(e)
+
     if not CREDENTIALS.exists():
         raise FileNotFoundError(
             f"credentials.json não encontrado em {CREDENTIALS}.\n"
@@ -97,6 +111,10 @@ def _service_singleton():
     global _service
     with _lock:
         if _service is None:
+            try:
+                from googleapiclient.discovery import build
+            except ImportError as e:
+                raise _erro_sem_pacotes_google(e)
             creds = _autenticar()
             _service = build("drive", "v3", credentials=creds,
                              cache_discovery=False)
@@ -197,6 +215,11 @@ def _upload_para_pasta(local_path: str | os.PathLike,
             "name":          nome_remoto or local.name,
         }
 
+    try:
+        from googleapiclient.http import MediaFileUpload
+    except ImportError as e:
+        raise _erro_sem_pacotes_google(e)
+
     svc = _service_singleton()
 
     nome = nome_remoto or local.name
@@ -232,6 +255,10 @@ def _upload_para_pasta(local_path: str | os.PathLike,
 
 def deletar(file_id: str) -> bool:
     """Apaga um arquivo do Drive (permanente). True se ok."""
+    try:
+        from googleapiclient.errors import HttpError
+    except ImportError as e:
+        raise _erro_sem_pacotes_google(e)
     try:
         svc = _service_singleton()
         svc.files().delete(fileId=file_id).execute()

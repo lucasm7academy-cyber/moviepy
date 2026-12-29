@@ -1,6 +1,6 @@
 import { useState, useEffect, type CSSProperties } from 'react'
+import { Cloud, Eye, Trophy } from 'lucide-react'
 import type { Ranking, RankingItem, OverlayInfo } from '../api'
-import { api } from '../api'
 
 interface Props {
   ranking: Ranking | null
@@ -58,26 +58,29 @@ const FONT_FAMILY: Record<string, string> = {
   'Estilo 1': 'tf-estilo1', 'Estilo 2': 'tf-estilo2',
 }
 
-export default function RankingPreviewPanel({ ranking, activeItem, overlays, onItemChange }: Props) {
+export default function RankingPreviewPanel({ ranking, activeItem, overlays }: Props) {
   const [frameReady, setFrameReady] = useState(false)
   const [aspect, setAspect] = useState<{ w: number; h: number } | null>(null)
 
-  useEffect(() => { setFrameReady(false); setAspect(null) }, [activeItem?.link, activeItem?.posicao])
+  useEffect(() => {
+    setFrameReady(false)
+    setAspect(null)
+  }, [activeItem?.link, activeItem?.posicao, activeItem?.trim_inicio_s])
 
   if (!ranking) return (
-    <div className="card p-4 flex flex-col items-center justify-center min-h-[180px]">
-      <span className="text-3xl mb-2">🏆</span>
+    <div className="flex flex-col items-center justify-center min-h-[180px]">
+      <Trophy size={30} className="mb-2 text-accent/70 drop-shadow-[0_0_14px_rgba(139,92,246,0.55)]" />
       <p className="text-muted text-xs text-center">Selecione um ranking<br />para ver os detalhes</p>
     </div>
   )
 
   const statusColors: Record<string, string> = {
-    editando: 'text-muted',
-    na_fila: 'text-warn',
-    processando: 'text-warn',
-    enviando_drive: 'text-accent',
-    concluido: 'text-success',
-    erro: 'text-danger',
+    editando: 'bg-card2 text-muted border-border',
+    na_fila: 'bg-warn/10 text-warn border-warn/30',
+    processando: 'bg-warn/10 text-warn border-warn/30',
+    enviando_drive: 'bg-cyan/10 text-cyan border-cyan/30',
+    concluido: 'bg-success/10 text-success border-success/30',
+    erro: 'bg-danger/10 text-danger border-danger/30',
   }
 
   const thumb = activeItem?.link ? ytThumb(activeItem.link) : null
@@ -98,31 +101,35 @@ export default function RankingPreviewPanel({ ranking, activeItem, overlays, onI
     : 'none'
 
   return (
-    <div className="card p-4 space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-white font-semibold text-sm">{ranking.titulo_geral || 'Sem título'}</h2>
-        <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full ${statusColors[ranking.status] ? statusColors[ranking.status].replace('text-', 'bg-').concat('/20 ') + statusColors[ranking.status] : 'bg-card2 text-muted'}`}>
+    <div className="flex flex-col gap-2 w-full">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-white font-semibold text-sm flex items-center gap-2 min-w-0">
+          <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm shrink-0" />
+          <span className="truncate">{ranking.titulo_geral || 'Sem título'}</span>
+        </h2>
+        <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md border shrink-0 ${statusColors[ranking.status] ?? 'bg-card2 text-muted border-border'}`}>
           {ranking.status?.replace('_', ' ')}
         </span>
       </div>
 
       {ranking.drive_url && (
         <a href={ranking.drive_url} target="_blank" rel="noopener noreferrer"
-          className="block w-full text-center px-4 py-2 rounded-lg bg-success/20 border border-success/30 text-success text-sm font-medium hover:bg-success/30 transition-colors">
-          ☁️ Abrir no Google Drive
+          className="flex items-center justify-center gap-1.5 w-full text-center px-4 py-2 rounded-md bg-success/10 border border-success/30 text-success text-sm font-semibold hover:bg-success/20 transition-colors shadow-glow-green">
+          <Cloud size={14} />
+          <span>Abrir no Google Drive</span>
         </a>
       )}
 
       {activeItem ? (
-        <div className="flex flex-col items-center gap-2 pt-2">
-          <div className="flex items-center justify-between w-full">
-            <h3 className="text-xs font-semibold text-accent">Preview do Item #{activeItem.posicao}</h3>
+        <div className="flex flex-col items-center gap-2">
+          <div className="flex items-center justify-between w-full gap-2">
+            <h3 className="text-xs font-semibold text-cyan">Preview do Item #{activeItem.posicao}</h3>
             <span className="text-[10px] text-muted">Ajuste altura e máscara no painel à esquerda</span>
           </div>
           
-          <div className="relative w-full aspect-[9/16] max-w-[280px] rounded-xl overflow-hidden border-2 border-border bg-black shadow-xl" style={{ containerType: 'inline-size' }}>
+          <div className="relative w-full aspect-[9/16] max-w-[280px] rounded-[22px] overflow-hidden border border-white/15 bg-black phone-frame" style={{ containerType: 'inline-size' }}>
             {/* Fundo gradiente */}
-            <div className="absolute inset-0 bg-gradient-to-b from-zinc-800 to-zinc-900" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#171728] to-[#05050c]" />
             
             {/* Thumbnail temporária */}
             {thumb && (
@@ -136,7 +143,7 @@ export default function RankingPreviewPanel({ ranking, activeItem, overlays, onI
             
             {/* Frame do vídeo ajustável */}
             <img
-              src={activeItem.link ? api.frameUrl(activeItem.link) : ''}
+              src={activeItem.link ? `/api/frame?url=${encodeURIComponent(activeItem.link)}&t=${(activeItem.trim_inicio_s ?? 0).toFixed(1)}` : ''}
               alt="frame"
               className={`object-cover pointer-events-none transition-opacity duration-500 rounded-lg ${!aspect ? 'border border-dashed border-muted' : ''}`}
               style={{
@@ -222,8 +229,8 @@ export default function RankingPreviewPanel({ ranking, activeItem, overlays, onI
           </div>
         </div>
       ) : (
-        <div className="card p-4 flex flex-col items-center justify-center min-h-[180px] bg-card/40 border-dashed">
-          <span className="text-xl mb-2">👁️</span>
+        <div className="flex flex-col items-center justify-center min-h-[160px]">
+          <Eye size={22} className="mb-2 text-accent/70" />
           <p className="text-muted text-xs text-center">Selecione um item<br />para ver o preview dele</p>
         </div>
       )}

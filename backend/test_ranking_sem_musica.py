@@ -9,9 +9,7 @@ O BUG QUE ISTO TRAVA (encontrado em 2026-07-29):
    salvava e a trilha sorteada ficava;
 4. e mesmo se limpasse, o sync seguinte sorteava outra.
 
-Resultado: era impossivel renderizar um ranking sem musica. Junto com a separacao
-de audio no modo "voz" isso era pior ainda — o usuario pedia so a voz do clipe e
-recebia a voz com uma trilha aleatoria em cima.
+Resultado: era impossivel renderizar um ranking sem musica.
 
 O modelo agora e o mesmo do pipeline de video: a string "none" quer dizer "eu
 escolhi nao ter musica" e e respeitada; null/ausente quer dizer "nunca escolhi",
@@ -80,19 +78,13 @@ try:
 finally:
     rp._adicionar_trilha_fundo = original
 
-# ── A combinacao que motivou tudo: so a voz + sem musica ───────────────────
-print("so a voz + sem musica (a combinacao do Lucas):")
+# ── Sem musica combinado com trilha_modo ducking continua grudando ─────────
+print("sem musica + trilha_modo ducking:")
 rk3 = novo_ranking("r_combo", trilha_fundo="sorteada.mp3")
-main.editar_ranking("r_combo", {"trilha_fundo": "none", "limpar_audio": True,
-                                "limpar_audio_modo": "voz"})
+main.editar_ranking("r_combo", {"trilha_fundo": "none", "trilha_modo": "ducking"})
 checa("sem musica grudou", rk3.get("trilha_fundo") == "none",
       f'(ficou {rk3.get("trilha_fundo")!r})')
-checa("separacao de audio ligada", rk3.get("limpar_audio") is True)
-checa("modo voz gravado", rk3.get("limpar_audio_modo") == "voz")
-# trilha_modo continua 50_50, entao o audio do clipe E usado e a limpeza roda.
-checa("o audio do clipe e usado nesse estado",
-      rk3.get("trilha_modo", "50_50") != "100_musica",
-      "(se fosse 100_musica o clipe entraria mudo e a limpeza seria pulada)")
+checa("modo ducking gravado", rk3.get("trilha_modo") == "ducking")
 
 print()
 if FALHAS:

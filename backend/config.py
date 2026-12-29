@@ -84,11 +84,17 @@ DOWNLOAD_DIR = os.path.join(ROOT, "downloads")
 FRAMES_DIR   = os.path.join(ROOT, "frames")   # cache de frames pro preview
 COOKIES_FILE = os.path.join(ROOT, "cookies.txt")
 
-# Player client do YouTube usado pelo yt-dlp. O default (android_vr) estava
-# recebendo 403 Forbidden no stream (googlevideo.com) desde set/2026; o client
-# "tv_embedded" segue baixando normal E entrega 1080p (o "android" só tinha 360p).
-# Prefira vcodec avc1 (H.264): decodifica mais leve que AV1/VP9 no pipeline.
-YT_PLAYER_CLIENT = "tv_embedded"
+# Player clients do YouTube usados pelo yt-dlp (versão 2026.08.19).
+# O antigo "tv_embedded" foi removido dessa versão do yt-dlp ("Skipping
+# unsupported client"). Os clients JSLESS que ainda entregam URLs de download
+# sem PO token/runtime JS são "visionos" (até 1080p/1440p, inclusive Shorts
+# comuns) e "android_vr" (1 formato progressivo 360p, usado como fallback).
+# A lista é tentada em ordem; "visionos" vem primeiro por entregar mais
+# resolução. Shorts marcados "made for kids" continuam indisponíveis nesses
+# clients (o YouTube responde UNPLAYABLE/SABR-only) — ver baixar_trecho.
+YT_PLAYER_CLIENTS = ["visionos", "android_vr"]
+# Compatibilidade com quem importa o nome antigo (primeiro client da lista).
+YT_PLAYER_CLIENT = YT_PLAYER_CLIENTS[0]
 
 # Formato de download: prioriza H.264 (avc1) até 1080p com áudio m4a; cai para
 # qualquer mp4 <=1080p e, por último, o melhor disponível.

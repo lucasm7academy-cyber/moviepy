@@ -35,7 +35,6 @@ const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const rankingSelect = document.getElementById("rankingSelect");
 const rankingStatusBadge = document.getElementById("rankingStatusBadge");
 const refreshRankingsBtn = document.getElementById("refreshRankingsBtn");
-const btnCreateTestPreset = document.getElementById("btnCreateTestPreset");
 const btnToggleCreateRanking = document.getElementById("btnToggleCreateRanking");
 const createRankingPanel = document.getElementById("createRankingPanel");
 const newRankingTitle = document.getElementById("newRankingTitle");
@@ -62,47 +61,7 @@ const globalTransicaoTipoSelect = document.getElementById("globalTransicaoTipoSe
 const globalTransicaoSfxSelect = document.getElementById("globalTransicaoSfxSelect");
 const globalTrilhaFundoSelect = document.getElementById("globalTrilhaFundoSelect");
 const globalTrilhaModoSelect = document.getElementById("globalTrilhaModoSelect");
-const globalLimparAudioCheckbox = document.getElementById("globalLimparAudioCheckbox");
-const globalLimparAudioModoContainer = document.getElementById("globalLimparAudioModoContainer");
-const globalLimparAudioModoSelect = document.getElementById("globalLimparAudioModoSelect");
-const globalLimparAudioAviso = document.getElementById("globalLimparAudioAviso");
 const globalTrilhaModoContainer = document.getElementById("globalTrilhaModoContainer");
-
-// Reflete no checkbox de "so a voz" o estado do ranking.
-//
-// Espelha a regra do backend (ranking_processor.montar_item): no ranking o mute
-// do trecho depende SO de trilha_modo, sem olhar trilha_fundo — diferente do
-// pipeline de video, onde os dois contam. No modo 100_musica o audio do trecho
-// ja entra em 0.0, entao limpar seria GPU jogada fora e o backend nem chama.
-//
-// O `checked` mostra o valor GUARDADO mesmo quando desabilitado, de proposito:
-// zerar visualmente daria a impressao de que a preferencia foi perdida.
-function sincronizarLimparAudio(ranking) {
-  if (!globalLimparAudioCheckbox) return;
-  const modo = ranking?.trilha_modo || TRILHA_MODO_PRESET;
-  const audioUsado = modo !== "100_musica";
-  const ligado = !!ranking?.limpar_audio;
-  globalLimparAudioCheckbox.checked = ligado;
-  globalLimparAudioCheckbox.disabled = !audioUsado;
-  const label = globalLimparAudioCheckbox.closest("label");
-  if (label) {
-    label.style.opacity = audioUsado ? "1" : "0.4";
-    label.style.cursor = audioUsado ? "pointer" : "not-allowed";
-  }
-
-  // O seletor de modo so faz sentido com a separacao ligada.
-  const modoLimpeza = ranking?.limpar_audio_modo || "voz";
-  if (globalLimparAudioModoSelect) globalLimparAudioModoSelect.value = modoLimpeza;
-  if (globalLimparAudioModoContainer) {
-    globalLimparAudioModoContainer.style.display =
-      (audioUsado && ligado) ? "block" : "none";
-  }
-  // No modo sons a musica com copyright FICA — o oposto do que o recurso
-  // resolve. O aviso nao e decorativo, e o unico lugar onde isso aparece.
-  if (globalLimparAudioAviso) {
-    globalLimparAudioAviso.style.display = modoLimpeza === "sons" ? "block" : "none";
-  }
-}
 
 const activeMediaSection = document.getElementById("activeMediaSection");
 const noVideoMsg = document.getElementById("noVideoMsg");
@@ -452,58 +411,6 @@ function setupEventListeners() {
       console.error("Erro ao salvar modo da trilha sonora:", err);
       showStatusMessage("Erro ao salvar modo da trilha", "error");
     }
-    // O modo decide se o checkbox de limpeza faz sentido, entao re-sincroniza.
-    sincronizarLimparAudio(activeRankingData);
-  });
-
-  // Change "so a voz" (remove a musica com copyright dos trechos)
-  globalLimparAudioCheckbox.addEventListener("change", async (e) => {
-    if (!activeRankingId) return;
-    const val = e.target.checked;
-    try {
-      const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ limpar_audio: val })
-      });
-      if (res.ok) {
-        activeRankingData.limpar_audio = val;
-        showStatusMessage(
-          val ? "Separação de áudio ligada" : "Separação de áudio desligada",
-          "success"
-        );
-      }
-    } catch (err) {
-      console.error("Erro ao salvar limpeza de audio:", err);
-      showStatusMessage("Erro ao salvar limpeza de áudio", "error");
-    }
-    sincronizarLimparAudio(activeRankingData);
-  });
-
-  // Change o que manter na separacao: "voz" (tira a musica) ou "sons" (tira a voz)
-  globalLimparAudioModoSelect.addEventListener("change", async (e) => {
-    if (!activeRankingId) return;
-    const val = e.target.value;
-    try {
-      const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ limpar_audio_modo: val })
-      });
-      if (res.ok) {
-        activeRankingData.limpar_audio_modo = val;
-        showStatusMessage(
-          val === "voz"
-            ? "Vai ficar só a voz — música do clipe removida"
-            : "Vai ficar só os sons — voz do clipe removida (música fica!)",
-          "success"
-        );
-      }
-    } catch (err) {
-      console.error("Erro ao salvar modo da separacao de audio:", err);
-      showStatusMessage("Erro ao salvar modo da separação", "error");
-    }
-    sincronizarLimparAudio(activeRankingData);
   });
 
   // Sync Height Slider for Global Title
@@ -628,9 +535,6 @@ function setupEventListeners() {
     createRankingPanel.classList.toggle("collapsed");
     btnToggleCreateRanking.textContent = createRankingPanel.classList.contains("collapsed") ? "+ Novo" : "Fechar";
   });
-
-  // Test Preset Button Click
-  btnCreateTestPreset.addEventListener("click", createTestPresetRanking);
 
   // Submit Create Ranking
   btnSubmitCreateRanking.addEventListener("click", createNewRanking);
@@ -1059,7 +963,6 @@ async function loadMusic() {
         } else {
           globalTrilhaModoContainer.style.display = "none";
         }
-        sincronizarLimparAudio(activeRankingData);
       }
     }
   } catch (e) {
@@ -1262,7 +1165,6 @@ async function loadRankingDetails(rid) {
       } else {
         globalTrilhaModoContainer.style.display = "none";
       }
-      sincronizarLimparAudio(ranking);
     }
 
     if (!activePositionEditing || !ranking.itens.some(it => it.posicao === activePositionEditing)) {
@@ -1545,99 +1447,6 @@ async function apagarPosicao(posicao) {
   } catch (e) {
     console.error("Erro ao apagar posição:", e);
     showStatusMessage("Falha ao apagar a posição", "error");
-  }
-}
-
-async function createTestPresetRanking() {
-  updateStatus("Criando preset de teste...", "checking");
-  try {
-    const res = await fetch(`${API_URL}/api/ranking`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        titulo_geral: "RANKING BESTS PLAYS VALORANT",
-        quantidade: 3,
-        ordem: "decrescente"
-      })
-    });
-
-    if (!res.ok) throw new Error("Erro ao criar ranking");
-    const newRanking = await res.json();
-    const rankingId = newRanking.id;
-
-    // PATCH extra options to set overlay 3, title color Rosa, esquema_cores roxo_verde, and title_y 240
-    const patchRes = await fetch(`${API_URL}/api/ranking/${rankingId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        overlay: "3",
-        cor_titulo: "Rosa",
-        esquema_cores: "colorido",
-        title_y: 240
-      })
-    });
-    if (!patchRes.ok) throw new Error("Erro ao aplicar configurações no ranking");
-
-    const testVideoUrl = "https://www.youtube.com/watch?v=MwhIoaBa2Lg";
-    const presetItems = [
-      {
-        posicao: 3,
-        titulo_item: "HS MARSTERCLASS",
-        trim_inicio_s: 68.1,
-        trim_fim_s: 81.7,
-        video_y: 150,
-        narracao_texto: "",
-        transicao_tipo: "fade_preto",
-        transicao_sfx: "click"
-      },
-      {
-        posicao: 2,
-        titulo_item: "PROPLAYER LV",
-        trim_inicio_s: 52.1,
-        trim_fim_s: 65.3,
-        video_y: 150,
-        narracao_texto: "",
-        transicao_tipo: "fade_preto",
-        transicao_sfx: "click"
-      },
-      {
-        posicao: 1,
-        titulo_item: "HACKER LV",
-        trim_inicio_s: 205.6,
-        trim_fim_s: 230.2,
-        video_y: 150,
-        narracao_texto: "",
-        transicao_tipo: "fade_preto",
-        transicao_sfx: "click"
-      }
-    ];
-
-    for (const item of presetItems) {
-      const itemRes = await fetch(`${API_URL}/api/ranking/${rankingId}/items/${item.posicao}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          link: testVideoUrl,
-          titulo_item: item.titulo_item,
-          trim_inicio_s: item.trim_inicio_s,
-          trim_fim_s: item.trim_fim_s,
-          video_y: item.video_y,
-          narracao_texto: item.narracao_texto,
-          transicao_tipo: item.transicao_tipo,
-          transicao_sfx: item.transicao_sfx,
-          tarja: null
-        })
-      });
-      if (!itemRes.ok) throw new Error(`Erro ao salvar item ${item.posicao}`);
-    }
-
-    activeRankingId = rankingId;
-    chrome.storage.local.set({ lastRankingId: activeRankingId });
-    showStatusMessage("Preset de teste criado!", "success");
-    await loadRankings();
-  } catch (e) {
-    console.error(e);
-    showStatusMessage("Falha ao criar o preset", "error");
   }
 }
 

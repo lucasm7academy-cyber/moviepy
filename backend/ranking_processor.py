@@ -15,6 +15,7 @@ import tempfile
 import shutil
 import subprocess
 import asyncio
+import threading
 
 from config import (
     WIDTH, HEIGHT, VIDEO_SCALE_RATIO_VERTICAL, VIDEO_SCALE_RATIO_HORIZONTAL, VIDEO_Y_DEFAULT,
@@ -28,15 +29,15 @@ from config import (
     RANKING_ITEM_LINE_H, RANKING_NORMALIZAR_AUDIO_FINAL,
     OUTPUT_DIR, DOWNLOAD_DIR, SFX_DIR, MUSIC_DIR,
     RANKING_OUTRO_DEFAULT_TEXTO, is_valid_cookies_file, COOKIES_FILE,
-    YT_PLAYER_CLIENT, YT_FORMAT, SFX_VOLUME,
+    YT_FORMAT, SFX_VOLUME,
 )
 from video_processor import (
     GPU_AVAILABLE, CODEC_VIDEO, FFMPEG_PARAMS,
     baixar_video, extrair_frame, gerar_titulo_clip,
     _get_video_duration, _video_id_from_url,
     _adicionar_hook, _adicionar_trilha_fundo,
+    _ydl_opts, mensagem_erro_download,
 )
-from audio_cleaner import limpar_audio_do_video
 import subtitles
 import narration
 import drive_uploader
@@ -56,7 +57,84 @@ def _run(cmd: list[str], timeout: int = 600) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, timeout=timeout)
 
 
+def _dimensoes_video(path: str) -> tuple[int, int] | None:
+    """Lê (largura, altura) do primeiro stream de vídeo via ffprobe.
+
+    Devolve None se o ffprobe falhar, der timeout ou não devolver dimensões
+    válidas — quem chama cai no fallback (horizontal).
+    """
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        r = _run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path],
+            timeout=15,
+        )
+        if r.returncode != 0:
+            return None
+        saida = (r.stdout or b"").decode("utf-8", "replace").strip().splitlines()
+        if not saida:
+            return None
+        partes = saida[0].strip().split("x")
+        if len(partes) != 2:
+            return None
+        w, h = int(partes[0]), int(partes[1])
+        if w <= 0 or h <= 0:
+            return None
+        return w, h
+    except Exception:
+        return None
+
+
+def _resolver_layout_modo(layout_configurado: str | None, link: str, raw_path: str) -> str:
+    """Resolve o layout efetivo do item: `shorts` ou `horizontal`.
+
+    - Link `/shorts/` ou `/reel/` força `shorts`.
+    - `"auto"` usa a orientação real do trecho baixado (vertical → `shorts`,
+      horizontal ou falha do probe → `horizontal`).
+    - Ausente/`None` mantém o padrão histórico `horizontal`; valores manuais
+      (`"horizontal"`/`"shorts"`) passam como estão.
+    """
+    layout_modo = layout_configurado or "horizontal"
+    if "/shorts/" in link.lower() or "/reel/" in link.lower():
+        return "shorts"
+    if layout_modo == "auto":
+        dims = _dimensoes_video(raw_path)
+        return "shorts" if (dims and dims[0] < dims[1]) else "horizontal"
+    return layout_modo
+
+
 # ── 1. Download de trecho ──────────────────────────────────────────────────────
+
+# Último motivo de falha de download / montagem por thread (baixar_trecho roda
+# dentro de ThreadPoolExecutor no montar_ranking). Serve para trocar o erro
+# genérico "falha ao montar item (link inválido?)" por algo acionável, como
+# "Shorts restrito/não baixável".
+_erro_local = threading.local()
+
+
+def _registrar_erro_download(msg: str) -> None:
+    _erro_local.erro_download = msg
+
+
+def consumir_erro_download() -> str | None:
+    """Devolve (e limpa) o último erro de download da thread atual."""
+    msg = getattr(_erro_local, "erro_download", None)
+    _erro_local.erro_download = None
+    return msg
+
+
+def _registrar_erro_item(msg: str) -> None:
+    _erro_local.erro_item = msg
+
+
+def consumir_erro_item() -> str | None:
+    """Devolve (e limpa) o motivo de falha do item montado nesta thread."""
+    msg = getattr(_erro_local, "erro_item", None)
+    _erro_local.erro_item = None
+    return msg
+
 
 def baixar_trecho(link: str, inicio_s: float, fim_s: float) -> str | None:
     """
@@ -64,30 +142,35 @@ def baixar_trecho(link: str, inicio_s: float, fim_s: float) -> str | None:
     Estratégia:
       1) yt-dlp download_ranges (corta na origem, mais rápido);
       2) fallback: baixa o vídeo inteiro e recorta localmente com ffmpeg.
-    Retorna o path do .mp4 do trecho ou None.
+    Retorna o path do .mp4 do trecho ou None (o motivo fica em
+    `consumir_erro_download()` na mesma thread).
     """
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    _erro_local.erro_download = None
     vid_id = _video_id_from_url(link, int(time.time()))
-    out_path = os.path.join(DOWNLOAD_DIR, f"rk_{vid_id}_{int(inicio_s)}_{int(fim_s)}.mp4")
+    # Décimos na chave: 2.2–8.0 e 2.8–8.9 antes colidiam em `rk_{id}_2_8.mp4`
+    # e o segundo item reutilizava o trecho errado do cache.
+    ini_key = int(round(float(inicio_s) * 10))
+    fim_key = int(round(float(fim_s) * 10))
+    out_path = os.path.join(DOWNLOAD_DIR, f"rk_{vid_id}_{ini_key}_{fim_key}.mp4")
     if os.path.exists(out_path):
-        return out_path
+        if os.path.getsize(out_path) > 1000:
+            return out_path
+        try:
+            os.unlink(out_path)
+        except OSError:
+            pass
 
     # Tenta corte na origem
     try:
         from yt_dlp.utils import download_range_func
-        ydl_opts = {
-            "outtmpl": out_path,
-            "format": YT_FORMAT,
-            "merge_output_format": "mp4",
-            "quiet": True, "no_warnings": True,
-            "force_keyframes_at_cuts": True,
-            "download_ranges": download_range_func(None, [(inicio_s, fim_s)]),
-            # android_vr (default) tomava 403 no stream; tv_embedded segue ok.
-            "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
-        }
-        cookies_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cookies.txt")
-        if os.path.exists(cookies_path) and is_valid_cookies_file(cookies_path):
-            ydl_opts["cookiefile"] = cookies_path
+        ydl_opts = _ydl_opts(
+            outtmpl=out_path,
+            format=YT_FORMAT,
+            merge_output_format="mp4",
+            force_keyframes_at_cuts=True,
+            download_ranges=download_range_func(None, [(inicio_s, fim_s)]),
+        )
         import yt_dlp
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.extract_info(link, download=True)
@@ -100,6 +183,9 @@ def baixar_trecho(link: str, inicio_s: float, fim_s: float) -> str | None:
     try:
         full = baixar_video(link)
         if not full or not os.path.exists(full):
+            msg = "download completo não gerou arquivo"
+            print(f"[ranking] {msg}")
+            _registrar_erro_download(msg)
             return None
         cmd = [
             "ffmpeg", "-y", "-loglevel", "error",
@@ -116,10 +202,14 @@ def baixar_trecho(link: str, inicio_s: float, fim_s: float) -> str | None:
             pass
         if r.returncode == 0 and os.path.exists(out_path):
             return out_path
-        print(f"[ranking] recorte local falhou (rc={r.returncode}): {r.stderr.decode('utf-8','replace')[-300:]}")
+        detalhe = r.stderr.decode('utf-8', 'replace')[-300:]
+        print(f"[ranking] recorte local falhou (rc={r.returncode}): {detalhe}")
+        _registrar_erro_download(f"recorte local falhou (rc={r.returncode}): {detalhe[:200]}")
         return None
     except Exception as e:
-        print(f"[ranking] baixar_trecho erro: {e}")
+        msg = str(e) if isinstance(e, RuntimeError) else mensagem_erro_download(link, e)
+        print(f"[ranking] baixar_trecho erro: {msg}")
+        _registrar_erro_download(msg)
         return None
 
 
@@ -312,6 +402,8 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     if not link:
         return None
 
+    _erro_local.erro_item = None
+
     inicio = float(item.get("trim_inicio_s") or item.get("inicio") or 0)
     fim = float(item.get("trim_fim_s") or item.get("fim") or 0)
     if fim <= inicio:
@@ -330,61 +422,21 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         # Sem este return o None seguia para os argumentos do ffmpeg e o item
         # morria com "TypeError: expected str, bytes or os.PathLike object,
         # not NoneType" — um erro opaco que escondia a causa real.
-        # baixar_trecho já imprimiu o motivo (yt-dlp ou recorte local) acima.
+        motivo = consumir_erro_download() or "falha ao baixar o trecho"
+        _registrar_erro_item(motivo)
         hint = ""
         if not (os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE)):
             hint = (
-                " Se o motivo acima for 403/Forbidden, é falta de cookies: "
+                " Se o motivo for 403/Forbidden, é falta de cookies: "
                 "exporte um cookies.txt do navegador logado no YouTube "
                 "(extensão 'Get cookies.txt LOCALLY') e salve em "
                 f"{COOKIES_FILE}."
             )
         print(
-            f"   └─ [Fase 1/4 - Download] ❌ Falhou no item #{posicao}. "
-            f"Link inacessível, privado, com restrição de região, ou bloqueado "
-            f"pelo YouTube. Motivo detalhado nas linhas acima.{hint}"
+            f"   └─ [Fase 1/4 - Download] ❌ Falhou no item #{posicao}. {motivo}{hint}"
         )
         return None
     print(f"   ├─ [Fase 1/4 - Download] ✔️ Trecho baixado com sucesso.")
-
-    # ── Limpeza de áudio: separa voz e sons do trecho ────────────────────────
-    # A regra do ranking é mais simples que a do pipeline de vídeo: aqui o mute
-    # depende SÓ de trilha_modo (linha 499-500), sem olhar trilha_fundo. No modo
-    # 100_musica o áudio do item já vem em 0.0, então limpar seria GPU jogada
-    # fora — vale para os dois modos. Mesmo default do `.get` de lá, de propósito.
-    if (ranking.get("limpar_audio")
-            and ranking.get("trilha_modo", "50_50") != "100_musica"):
-        # NÃO limpa `raw` no lugar. baixar_trecho cacheia por caminho e reusa o
-        # arquivo entre renders (linha 70): limpar ali deixaria o trecho
-        # permanentemente sem música, e desligar o toggle depois continuaria
-        # entregando áudio só-voz, sem nada explicando o porquê.
-        modo_limpeza = ranking.get("limpar_audio_modo") or "voz"
-        limpo = os.path.splitext(raw)[0] + f"_limpo_{modo_limpeza}.mp4"
-        if not os.path.exists(limpo):
-            shutil.copy2(raw, limpo)
-            # O nome de `raw` já carrega vid_id + trecho, então serve de chave de
-            # cache; o modo entra junto porque "voz" e "sons" são opostos e
-            # compartilhar chave entregaria o wav do modo anterior. O padrão
-            # _stem_<modo>.wav é o que a limpeza de downloads varre.
-            cache_voz = os.path.splitext(raw)[0] + f"_stem_{modo_limpeza}.wav"
-            if not limpar_audio_do_video(limpo, cache_voz, modo_limpeza):
-                try:
-                    os.unlink(limpo)
-                except OSError:
-                    pass
-                # Levanta em vez de devolver None: process_single_item captura a
-                # exceção e emite a mensagem real (ranking_processor:1025),
-                # enquanto None viraria o genérico "link inválido?".
-                motivo = ("deixaria a música com copyright no vídeo"
-                          if modo_limpeza == "voz"
-                          else "deixaria a voz original no vídeo")
-                raise RuntimeError(
-                    f"item #{posicao}: a limpeza de áudio falhou, então o "
-                    f"ranking não foi gerado (seguir com o áudio original "
-                    f"{motivo})."
-                )
-        raw = limpo
-        print(f"   ├─ [Fase 1/4 - Download] 🎤 Áudio limpo — só a voz.")
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     vid_id = _video_id_from_url(link, idx)
@@ -417,10 +469,9 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
         overlay_path_local = OVERLAYS.get(ranking.get("overlay", "1")) if ranking.get("overlay") else None
     video_y = int(item.get("video_y", VIDEO_Y_DEFAULT))
     
-    layout_modo = ranking.get("layout_modo", "horizontal")
-    # Autodetect if link is YouTube Shorts or Instagram Reel to use 'shorts' mode automatically
-    if "/shorts/" in link.lower() or "/reel/" in link.lower():
-        layout_modo = "shorts"
+    # Link /shorts/ e /reel/ força shorts; "auto" usa a orientação real de `raw`
+    # (já baixado/recortado); ausente mantém o padrão histórico horizontal.
+    layout_modo = _resolver_layout_modo(ranking.get("layout_modo", "horizontal"), link, raw)
 
     # No modo shorts o clipe preenche a LARGURA inteira: as bordas laterais dele
     # encostam nas bordas do quadro. A altura acompanha a proporção — sobra faixa
@@ -1066,7 +1117,7 @@ def montar_ranking(ranking: dict, emit) -> str | None:
             emit({"type": "item_iniciado", "posicao": item.get("posicao"), "idx": i})
             p = montar_item(ranking, item, item.get("posicao", i + 1), i, emit)
             if not p:
-                err_msg = "falha ao montar item (link inválido?)"
+                err_msg = consumir_erro_item() or "falha ao montar item (link inválido?)"
                 emit({"type": "item_erro", "posicao": item.get("posicao"), "message": err_msg})
                 errors.append((pos, err_msg))
                 return

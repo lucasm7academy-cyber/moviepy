@@ -1,5 +1,5 @@
-import { Cpu, Zap, PlayCircle, Loader2, FolderOpen, ChevronDown, Clapperboard } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { Cpu, Zap, PlayCircle, Loader2, FolderOpen, ChevronDown, Plus } from 'lucide-react'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { api, type Pasta, type GpuStatus } from '../api'
 
 interface Props {
@@ -9,9 +9,11 @@ interface Props {
   onProcess:    () => void
   onOpenPastas: () => void
   pastaVersion: number
+  /** Abas (Fila · Visual) exibidas à esquerda na mesma barra. */
+  children?:    ReactNode
 }
 
-export default function Header({ gpu, processing, queueCount, onProcess, onOpenPastas, pastaVersion }: Props) {
+export default function Header({ gpu, processing, queueCount, onProcess, onOpenPastas, pastaVersion, children }: Props) {
   const [pastaAtual, setPastaAtual] = useState<Pasta | null>(null)
   const [pastas, setPastas] = useState<Pasta[]>([])
   const [open, setOpen] = useState(false)
@@ -42,30 +44,26 @@ export default function Header({ gpu, processing, queueCount, onProcess, onOpenP
   }
 
   return (
-    <header className="flex items-center justify-between px-6 h-16 bg-card/80 backdrop-blur border-b border-border shrink-0">
-      {/* Logo */}
-      <div className="flex items-center gap-3">
-        <img src="/logo-m7.png" alt="M7 Logo" className="w-9 h-9 object-contain rounded-xl shadow-glow" />
-        <div>
-          <h1 className="text-white font-bold text-lg leading-none tracking-tight">MoviePy <span className="text-accent">Studio</span></h1>
-          <p className="text-muted text-[11px] mt-0.5">Download · Overlay · Título · Narração</p>
-        </div>
+    <header className="flex items-center justify-between gap-3 px-3 h-12 shrink-0 border-b border-border bg-[#0a0a15]/85 backdrop-blur-md">
+      {/* Esquerda: abas da tela (Fila · Visual) */}
+      <div className="flex items-center gap-2 min-w-0">
+        {children}
       </div>
 
-      {/* Badges */}
-      <div className="flex items-center gap-3">
+      {/* Direita: pastas, GPU, fila e processar */}
+      <div className="flex items-center gap-1.5 shrink-0">
         {/* Botão Pastas */}
         <div className="relative" ref={ref}>
           <button
             onClick={() => { load(); setOpen(!open) }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card2 hover:border-muted text-muted hover:text-white text-xs font-medium transition-all cursor-pointer"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card2 hover:border-accent hover:text-white text-muted text-[11px] font-semibold transition-all cursor-pointer"
           >
             <FolderOpen size={13} />
-            <span className="max-w-[100px] truncate">{pastaAtual?.nome ?? 'Pastas'}</span>
+            <span className="max-w-[110px] truncate">{pastaAtual?.nome ?? 'Pastas'}</span>
             <ChevronDown size={11} />
           </button>
           {open && (
-            <div className="absolute right-0 top-full mt-1 w-64 bg-card border border-border rounded-lg shadow-xl z-40 py-1 max-h-48 overflow-y-auto">
+            <div className="absolute right-0 top-full mt-1.5 w-64 bg-card border border-border rounded-xl shadow-panel z-40 py-1 max-h-56 overflow-y-auto">
               {pastas.length === 0 && (
                 <p className="text-muted text-[10px] text-center py-3">Nenhuma pasta</p>
               )}
@@ -75,21 +73,21 @@ export default function Header({ gpu, processing, queueCount, onProcess, onOpenP
                   onClick={() => handleSelect(p)}
                   className={`w-full flex items-center gap-2 px-3 py-2 text-xs text-left transition-all cursor-pointer ${
                     pastaAtual?.id === p.id
-                      ? 'bg-accent/15 text-accent'
+                      ? 'bg-accent/15 text-[#b9a4ff]'
                       : 'text-muted hover:text-white hover:bg-card2'
                   }`}
                 >
                   <FolderOpen size={12} />
                   <span className="flex-1 truncate">{p.nome}</span>
-                  {pastaAtual?.id === p.id && <span className="text-[8px] uppercase tracking-wider bg-accent/30 px-1 rounded">atual</span>}
+                  {pastaAtual?.id === p.id && <span className="text-[8px] uppercase tracking-wider bg-accent/25 text-[#c4b5fd] border border-accent/40 px-1.5 py-0.5 rounded">atual</span>}
                 </button>
               ))}
               <div className="border-t border-border mt-1 pt-1">
                 <button
                   onClick={() => { setOpen(false); onOpenPastas() }}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-accent hover:bg-card2 transition-all cursor-pointer"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-xs text-cyan hover:bg-card2 transition-all cursor-pointer"
                 >
-                  <span className="text-base leading-none">+</span>
+                  <Plus size={13} />
                   Gerenciar pastas
                 </button>
               </div>
@@ -98,28 +96,35 @@ export default function Header({ gpu, processing, queueCount, onProcess, onOpenP
         </div>
 
         {gpu && (
-          <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border ${
+          <div className={`flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-semibold border ${
             gpu.available
-              ? 'bg-success/10 text-success border-success/30'
-              : 'bg-muted/10 text-muted border-muted/30'
+              ? 'bg-success/10 text-success border-success/30 shadow-glow-green'
+              : 'bg-muted/10 text-muted border-border'
           }`}>
             {gpu.available ? <Zap size={12} /> : <Cpu size={12} />}
             {gpu.label}
           </div>
         )}
 
+        {queueCount > 0 && !processing && (
+          <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-semibold border bg-cyan/10 text-cyan border-cyan/30 shadow-glow-cyan">
+            <span className="w-1.5 h-1.5 rounded-full bg-cyan shadow-[0_0_6px_#00bbff]" />
+            Fila {queueCount}
+          </div>
+        )}
+
         <button
           onClick={onProcess}
           disabled={processing || queueCount === 0}
-          className={`flex items-center gap-2 px-5 py-2 rounded-lg font-semibold text-sm transition-all ${
+          className={`flex items-center gap-1.5 h-8 px-3.5 rounded-lg font-semibold text-xs transition-all ${
             processing || queueCount === 0
-              ? 'bg-muted/30 text-muted cursor-not-allowed'
-              : 'bg-brand-gradient hover:opacity-90 text-white shadow-glow cursor-pointer'
+              ? 'bg-card2 text-muted border border-border cursor-not-allowed'
+              : 'bg-brand-gradient hover:brightness-110 active:scale-[0.98] text-white border border-white/10 shadow-glow cursor-pointer'
           }`}
         >
           {processing
-            ? <><Loader2 size={15} className="animate-spin" /> Processando…</>
-            : <><PlayCircle size={15} /> PROCESSAR {queueCount > 0 ? `(${queueCount})` : 'TODOS'}</>
+            ? <><Loader2 size={14} className="animate-spin" /> Processando…</>
+            : <><PlayCircle size={14} /> PROCESSAR {queueCount > 0 ? `(${queueCount})` : 'TODOS'}</>
           }
         </button>
       </div>

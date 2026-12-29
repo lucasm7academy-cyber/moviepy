@@ -2,19 +2,15 @@ fastapi==0.111.0
 uvicorn[standard]==0.29.0
 websockets==12.0
 moviepy==2.2.1
-yt-dlp==2024.11.18
+yt-dlp==2026.8.19
 Pillow==11.3.0
 python-multipart==0.0.9
-aiofiles==23.2.1
-google-auth
-google-auth-oauthlib
-google-api-python-client
 
-# Limpeza de audio (audio_cleaner.py): separacao voz/instrumental na GPU.
-# O torch tem que vir do indice da NVIDIA — o do PyPI e build de CPU, e em CPU
-# a separacao passa de ~5s para ~1-2min por corte, o que inviabiliza o recurso.
-# torchaudio NAO entra: demucs.api usa sphn para I/O e nao importa torchaudio
-# (so os modulos de treino importam, e nao rodamos treino).
---extra-index-url https://download.pytorch.org/whl/cu124
-torch==2.6.0+cu124
-demucs==4.1.0
+# Upload ao Google Drive CONGELADO (DRIVE_UPLOAD_ENABLED=False em config.py) e
+# com imports lazy em drive_uploader.py. Os pacotes google-auth,
+# google-auth-oauthlib e google-api-python-client saíram daqui; reinstale-os
+# apenas se for reativar o Drive.
+
+# Limpeza de audio (Demucs/torch CUDA) REMOVIDA do projeto a pedido do Chefe:
+# era o que pesava (~4,5 GB de torch CUDA). O modulo audio_cleaner, a UI nas
+# extensoes e os campos limpar_audio das rotas foram apagados.

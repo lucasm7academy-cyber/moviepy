@@ -1,4 +1,4 @@
-import { Mic2 } from 'lucide-react'
+import { Mic2, Smartphone } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react'
 import { api, type VideoItem, type OverlayInfo, type Tarja } from '../api'
 
@@ -153,7 +153,7 @@ export default function PreviewPanel({ video, overlay, onChange }: Props) {
   if (!video) {
     return (
       <div className="card p-4 flex flex-col items-center justify-center min-h-[180px]">
-        <span className="text-3xl mb-2">📱</span>
+        <Smartphone size={28} className="text-muted/60 mb-2" />
         <p className="text-muted text-xs text-center">Selecione um vídeo<br />para ver o preview</p>
       </div>
     )
@@ -186,16 +186,19 @@ export default function PreviewPanel({ video, overlay, onChange }: Props) {
 
   return (
     <div className="card p-3 flex flex-col items-center gap-2">
-      <h2 className="text-white font-semibold text-sm self-start">Preview</h2>
+      <h2 className="text-[11px] font-bold uppercase tracking-wider text-white/90 self-start flex items-center gap-2">
+        <span className="w-1 h-3 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
+        Preview
+      </h2>
 
       {/* "Telefone" — proporção 9:16 fixa */}
       <div
         ref={phoneRef}
-        className="relative w-full aspect-[9/16] rounded-2xl overflow-hidden border-2 border-border bg-black shadow-xl"
+        className="relative w-full aspect-[9/16] rounded-xl overflow-hidden border border-white/15 bg-black phone-frame"
         style={{ containerType: 'inline-size' }}
       >
         {/* Camada 1: fundo (gradiente) */}
-        <div className="absolute inset-0 bg-gradient-to-b from-zinc-800 to-zinc-900" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#171728] to-[#05050c]" />
 
         {/* Camada 1b: thumbnail do YouTube (imediato, some quando o frame real chega) */}
         {thumb && (
@@ -307,16 +310,16 @@ export default function PreviewPanel({ video, overlay, onChange }: Props) {
 
         {/* Camada 5: badge de narração */}
         {video.narrar_titulo && (
-          <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent/80 backdrop-blur-sm">
-            <Mic2 size={9} className="text-white" />
-            <span className="text-white text-[8px] font-medium tracking-wide">NARRAÇÃO</span>
+          <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/65 border border-accent/60 backdrop-blur-sm shadow-glow-sm">
+            <Mic2 size={9} className="text-[#c4b5fd]" />
+            <span className="text-white text-[8px] font-semibold tracking-wide">NARRAÇÃO</span>
           </div>
         )}
 
         {/* Camada 6: TARJA — caixa preta arrastável/redimensionável */}
         {tarja.ativo && (
           <div
-            className="absolute bg-black border border-accent/70 flex items-center justify-center cursor-move select-none"
+            className="absolute bg-black border border-dashed border-cyan/80 flex items-center justify-center cursor-move select-none shadow-[0_0_12px_rgba(0,187,255,0.35)]"
             style={{
               left:   `${tarja.x * 100}%`,
               top:    `${tarja.y * 100}%`,
@@ -336,7 +339,7 @@ export default function PreviewPanel({ video, overlay, onChange }: Props) {
             )}
             {/* Alça de redimensionar (canto inferior-direito) */}
             <div
-              className="absolute -right-1 -bottom-1 w-2.5 h-2.5 bg-accent rounded-sm cursor-nwse-resize"
+              className="absolute -right-1 -bottom-1 w-2.5 h-2.5 bg-cyan rounded-sm cursor-nwse-resize shadow-[0_0_8px_rgba(0,187,255,0.9)]"
               onMouseDown={e => startDrag('resize', e)}
             />
           </div>

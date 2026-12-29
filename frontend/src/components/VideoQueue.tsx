@@ -1,32 +1,36 @@
-import { Trash2, ExternalLink, RefreshCw, Cloud, CloudOff, Upload, Play, XCircle } from 'lucide-react'
+import {
+  Trash2, ExternalLink, RefreshCw, Cloud, CloudOff, Upload, Play, XCircle,
+  Pencil, Clock, Download, Save, Captions, Mic, Settings, CheckCircle2,
+  AlertTriangle, HelpCircle, Inbox, type LucideIcon,
+} from 'lucide-react'
 import type { VideoItem } from '../api'
 import { api } from '../api'
 
-const STATUS_EMOJI: Record<string, string> = {
-  editando:       '📝',
-  na_fila:        '⏳',
-  baixando:       '📥',
-  convertendo:    '🔄',
-  exportando:     '💾',
-  legendando:     '💬',
-  narrando:       '🎙️',
-  processando:    '⚙️',
-  enviando_drive: '☁️',
-  concluido:      '✅',
-  erro:           '❌',
-  erro_upload:    '⚠️',
+const STATUS_ICON: Record<string, LucideIcon> = {
+  editando:       Pencil,
+  na_fila:        Clock,
+  baixando:       Download,
+  convertendo:    RefreshCw,
+  exportando:     Save,
+  legendando:     Captions,
+  narrando:       Mic,
+  processando:    Settings,
+  enviando_drive: Cloud,
+  concluido:      CheckCircle2,
+  erro:           XCircle,
+  erro_upload:    AlertTriangle,
 }
 
 const STATUS_COLOR: Record<string, string> = {
   editando:       'text-muted',
   na_fila:        'text-muted',
-  baixando:       'text-accent',
+  baixando:       'text-cyan',
   convertendo:    'text-warn',
   exportando:     'text-warn',
   legendando:     'text-warn',
   narrando:       'text-warn',
   processando:    'text-warn',
-  enviando_drive: 'text-accent',
+  enviando_drive: 'text-cyan',
   concluido:      'text-success',
   erro:           'text-danger',
   erro_upload:    'text-danger',
@@ -78,17 +82,18 @@ export default function VideoQueue({ videos, selectedIdx, onSelect, onDelete, on
     <div className="flex-1 card flex flex-col min-h-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
-        <span className="text-white font-semibold text-sm">
+        <span className="text-white font-semibold text-sm flex items-center gap-2">
+          <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-[#8b5cf6] to-[#00bbff] shadow-glow-sm" />
           Fila de vídeos
           {videos.length > 0 && (
-            <span className="ml-2 px-2 py-0.5 bg-accent/20 text-accent text-xs rounded-full">
+            <span className="px-2 py-0.5 bg-accent/15 text-accent border border-accent/30 text-[11px] font-mono rounded-md">
               {videos.length}
             </span>
           )}
         </span>
         <button
           onClick={onRefresh}
-          className="text-muted hover:text-white transition-colors cursor-pointer"
+          className="p-1 rounded-md text-muted hover:text-white hover:bg-card2 transition-colors cursor-pointer"
           title="Atualizar"
         >
           <RefreshCw size={14} />
@@ -99,7 +104,7 @@ export default function VideoQueue({ videos, selectedIdx, onSelect, onDelete, on
       <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
         {videos.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full py-16 text-center">
-            <span className="text-4xl mb-3">📭</span>
+            <Inbox size={36} className="text-muted/50 mb-3" />
             <p className="text-muted text-sm">Nenhum vídeo na fila.</p>
             <p className="text-muted text-xs mt-1">Adicione uma URL ou busque vídeos virais.</p>
           </div>
@@ -107,23 +112,24 @@ export default function VideoQueue({ videos, selectedIdx, onSelect, onDelete, on
           videos.map((v, i) => {
             const selected = i === selectedIdx
             const statusKey = v.status || 'na_fila'
+            const StatusIcon = STATUS_ICON[statusKey] ?? HelpCircle
             return (
               <div
                 key={i}
                 onClick={() => onSelect(i)}
                 className={`group flex items-center gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-all ${
                   selected
-                    ? 'bg-card2 border-accent'
+                    ? 'bg-accent/10 border-accent shadow-glow-sm'
                     : 'bg-transparent border-transparent hover:bg-card2 hover:border-border'
                 }`}
               >
                 {/* Número */}
-                <span className="text-muted text-xs font-mono w-5 shrink-0 text-right">
+                <span className={`text-xs font-mono w-5 shrink-0 text-right ${selected ? 'text-cyan' : 'text-muted'}`}>
                   {String(i + 1).padStart(2, '0')}
                 </span>
 
-                {/* Emoji status */}
-                <span className="text-base shrink-0">{STATUS_EMOJI[statusKey] ?? '❓'}</span>
+                {/* Ícone de status */}
+                <StatusIcon size={16} className={`shrink-0 ${STATUS_COLOR[statusKey] ?? 'text-muted'}`} />
 
                 {/* Info */}
                 <div className="flex-1 min-w-0">

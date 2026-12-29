@@ -109,6 +109,8 @@ checa("reprocessar resgata projeto travado", st is None and rk["status"] == "edi
 
 print("\nenfileirar nao e bloqueado por si so:")
 rk = projeto("montagem", "editando")
+# /queue valida que existe ao menos um item com link antes de enfileirar.
+rk["itens"][0]["link"] = "https://www.youtube.com/watch?v=teste123456"
 st, msg = status_do_erro(lambda: main.enfileirar_ranking(rk["id"]))
 checa("POST /queue funciona a partir de 'editando'", st is None and rk["status"] == "na_fila",
       f"\n    status={rk['status']!r}, devolveu {st}: {msg}")
@@ -124,6 +126,7 @@ print("\nenfileirar um projeto nao trava os outros:")
 main.lista_rankings.clear()
 alvo = main.criar_ranking(CreateRankingRequest(titulo_geral="vai processar", tipo="montagem"))
 main.adicionar_item(alvo["id"])
+alvo["itens"][0]["link"] = "https://www.youtube.com/watch?v=teste123456"
 rascunho = main.criar_ranking(CreateRankingRequest(titulo_geral="rascunho", tipo="montagem"))
 main.adicionar_item(rascunho["id"])
 outro_rk = main.criar_ranking(CreateRankingRequest(titulo_geral="rascunho ranking"))

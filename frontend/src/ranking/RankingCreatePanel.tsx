@@ -21,7 +21,7 @@ export default function RankingCreatePanel({ onCreate, onToast }: Props) {
   return (
     <button
       onClick={handleCreate}
-      className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-dashed border-border text-muted hover:text-white hover:border-accent hover:bg-card2 transition-all cursor-pointer"
+      className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg border border-dashed border-border bg-card/40 text-muted hover:text-white hover:border-accent hover:bg-accent/5 transition-all cursor-pointer"
     >
       <Plus size={16} />
       <span className="text-sm font-medium">Novo Ranking</span>

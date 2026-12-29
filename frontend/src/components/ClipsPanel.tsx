@@ -8,20 +8,21 @@ interface Props {
 
 export default function ClipsPanel({ clips, onRefresh }: Props) {
   return (
-    <div className="card p-5 space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-white font-semibold text-sm flex items-center gap-2">
-          <Film size={14} className="text-accent" />
+    <div className="card p-3.5 space-y-2.5">
+      <div className="flex items-center justify-between pr-8">
+        <h2 className="section-title">
+          <span className="section-bar" />
+          <Film size={13} className="text-[#a78bfa]" />
           Clips prontos
           {clips.length > 0 && (
-            <span className="px-2 py-0.5 bg-success/20 text-success text-xs rounded-full">
+            <span className="px-1.5 py-0.5 bg-success/10 text-success border border-success/30 text-[10px] font-mono rounded-md tracking-normal">
               {clips.length}
             </span>
           )}
         </h2>
         <button
           onClick={onRefresh}
-          className="text-xs text-muted hover:text-white transition-colors cursor-pointer"
+          className="text-xs text-cyan hover:text-white transition-colors cursor-pointer"
         >
           Atualizar
         </button>
@@ -32,20 +33,20 @@ export default function ClipsPanel({ clips, onRefresh }: Props) {
           Os vídeos processados aparecerão aqui
         </p>
       ) : (
-        <div className="space-y-2 max-h-48 overflow-y-auto">
+        <div className="space-y-1.5 max-h-52 overflow-y-auto">
           {clips.map(clip => (
             <div
               key={clip.filename}
-              className="flex items-center justify-between bg-card2 rounded-lg px-3 py-2.5 border border-border"
+              className="flex items-center justify-between rounded-lg bg-card2/40 hover:bg-card2/75 px-3 py-2 transition-colors"
             >
               <div className="min-w-0">
                 <p className="text-white text-xs font-medium truncate">{clip.filename}</p>
-                <p className="text-muted text-xs">{clip.size_mb} MB</p>
+                <p className="text-muted text-[11px] font-mono">{clip.size_mb} MB</p>
               </div>
               <a
                 href={clip.url}
                 download={clip.filename}
-                className="flex items-center gap-1 px-2.5 py-1.5 bg-accent/20 hover:bg-accent/40 text-accent text-xs rounded-lg transition-colors ml-3 shrink-0"
+                className="flex items-center gap-1 h-7 px-2.5 bg-success/10 hover:bg-success/20 border border-success/30 text-success text-[11px] font-semibold rounded-lg transition-colors ml-3 shrink-0"
               >
                 <Download size={11} />
                 Baixar

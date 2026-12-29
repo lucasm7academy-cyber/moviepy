@@ -2,12 +2,15 @@ import os
 import tempfile
 import time
 import asyncio
+import json
+import re
 import subprocess
+import urllib.request
 from config import *
 from config import (
     WIDTH, HEIGHT, FONT_PATH, TARJA_DEFAULT, COOKIES_FILE,
     DOWNLOAD_DIR, FRAMES_DIR, OVERLAYS, TITLE_FONT_SIZE,
-    is_valid_cookies_file, YT_PLAYER_CLIENT, YT_FORMAT,
+    is_valid_cookies_file, YT_PLAYER_CLIENTS, YT_PLAYER_CLIENT, YT_FORMAT,
 )
 from moviepy import (
     VideoFileClip, ColorClip, CompositeVideoClip,
@@ -16,7 +19,6 @@ from moviepy import (
 from proglog import ProgressBarLogger
 import yt_dlp
 
-from audio_cleaner import caminho_cache, limpar_audio_do_video
 from narration import PIPER_AVAILABLE, gerar_wav, get_audio_duration
 import subtitles
 
@@ -891,13 +893,44 @@ def _ydl_opts(**kw) -> dict:
     Se COOKIES_FILE existir, inclui cookiefile."""
     base = {
         "quiet": True, "noplaylist": True, "no_warnings": True,
-        # android_vr (default) tomava 403 no stream; android segue ok.
-        "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
+        # Cadeia de clients suportados pelo yt-dlp atual (ver config.py).
+        # "tv_embedded" não existe mais na versão 2026.08.19.
+        "extractor_args": {"youtube": {"player_client": list(YT_PLAYER_CLIENTS)}},
     }
     if os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE):
         base["cookiefile"] = COOKIES_FILE
     base.update(kw)
     return base
+
+
+def mensagem_erro_download(url: str, exc: Exception) -> str:
+    """Traduz o erro do yt-dlp numa mensagem clara para o usuário/projeto.
+
+    Casos conhecidos: Shorts marcados "made for kids"/restritos respondem
+    UNPLAYABLE nos clients visionos/android_vr e SABR-only (sem URL) nos
+    clients web — o yt-dlp 2026.08.19 não consegue baixá-los.
+    """
+    texto = str(exc) or type(exc).__name__
+    baixo = texto.lower()
+    eh_short = "/shorts/" in (url or "").lower() or "/reel/" in (url or "").lower()
+    if any(k in baixo for k in (
+        "not available", "unavailable", "unplayable",
+        "requested format is not available", "only images",
+        "no video formats",
+    )):
+        if eh_short:
+            return (
+                "Shorts restrito/não baixável: o YouTube não liberou formatos "
+                "para download (made for kids/restrito ou só SABR). "
+                f"Detalhe: {texto[:200]}"
+            )
+        return (
+            "Vídeo não baixável pelo YouTube (indisponível, restrito, privado "
+            f"ou só SABR). Detalhe: {texto[:200]}"
+        )
+    if "403" in texto or "forbidden" in baixo:
+        return f"Download bloqueado pelo YouTube (403/Forbidden). Detalhe: {texto[:200]}"
+    return texto
 
 
 def baixar_video(url: str, progress_hook=None) -> str:
@@ -918,19 +951,12 @@ def baixar_video(url: str, progress_hook=None) -> str:
             except Exception:
                 pass
 
-    ydl_opts = {
-        "outtmpl": os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
-        "format":  YT_FORMAT,
-        "merge_output_format": "mp4",
-        "quiet":      True,
-        "noplaylist": True,
-        "no_warnings": True,
-        # android_vr (default) tomava 403 no stream; android segue ok.
-        "extractor_args": {"youtube": {"player_client": [YT_PLAYER_CLIENT]}},
-        "progress_hooks": [_hook] if progress_hook else [],
-    }
-    if os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE):
-        ydl_opts["cookiefile"] = COOKIES_FILE
+    ydl_opts = _ydl_opts(
+        outtmpl=os.path.join(DOWNLOAD_DIR, "%(id)s.%(ext)s"),
+        format=YT_FORMAT,
+        merge_output_format="mp4",
+        progress_hooks=[_hook] if progress_hook else [],
+    )
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
@@ -944,7 +970,7 @@ def baixar_video(url: str, progress_hook=None) -> str:
                 "navegador logado no YouTube, exporte e salve em:",
                 COOKIES_FILE,
             )
-        raise
+        raise RuntimeError(mensagem_erro_download(url, e)) from e
     if progress_hook:
         try: progress_hook(1.0)
         except Exception: pass
@@ -1089,44 +1115,247 @@ def gerar_titulo_clip(texto: str, duracao: float,
         )
 
 
+_YT_META_CACHE: dict[str, dict] = {}
+
+_YT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+}
+
+
+def _youtube_video_id_url(url: str) -> str | None:
+    """Extrai o video_id de URLs do YouTube (watch, shorts, youtu.be, embed, live)."""
+    if not url:
+        return None
+    m = re.search(
+        r"(?:youtube\.com/(?:shorts|embed|live|v)/|youtu\.be/)([A-Za-z0-9_-]{11})",
+        url,
+    )
+    if m:
+        return m.group(1)
+    m = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", url)
+    if m:
+        return m.group(1)
+    return None
+
+
+def _extrair_yt_initial_player_response(html: str) -> dict | None:
+    """Extrai o JSON de ytInitialPlayerResponse do HTML sem regex frágil."""
+    idx = html.find("ytInitialPlayerResponse")
+    if idx < 0:
+        return None
+    start = html.find("{", idx)
+    if start < 0:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(html)):
+        c = html[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(html[start:i + 1])
+                except Exception:
+                    return None
+    return None
+
+
+def _meta_pagina_youtube(url: str) -> dict | None:
+    """
+    Busca duração/título/thumbnail no HTML público do YouTube.
+
+    Fallback quando o yt-dlp não resolve o vídeo (Shorts/made-for-kids que o
+    client padrão do yt-dlp recusa, cookies vencidos etc.). A página pública
+    traz `ytInitialPlayerResponse.videoDetails.lengthSeconds` mesmo quando o
+    player API do yt-dlp devolve UNPLAYABLE.
+    """
+    vid = _youtube_video_id_url(url)
+    if not vid:
+        return None
+    cache = _YT_META_CACHE.get(vid)
+    if cache:
+        return cache
+    candidatos = []
+    if url and ("youtube.com" in url or "youtu.be" in url):
+        candidatos.append(url)
+    watch = f"https://www.youtube.com/watch?v={vid}"
+    if watch not in candidatos:
+        candidatos.append(watch)
+    meta: dict = {}
+    for u in candidatos:
+        try:
+            req = urllib.request.Request(u, headers=_YT_HEADERS)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                html = resp.read(4 * 1024 * 1024).decode("utf-8", "ignore")
+        except Exception as e:
+            print(f"[meta] falha ao buscar página {vid}: {e}")
+            continue
+        ipr = _extrair_yt_initial_player_response(html)
+        if isinstance(ipr, dict):
+            vd = ipr.get("videoDetails") or {}
+            try:
+                dur_f = float(vd.get("lengthSeconds"))
+                if dur_f > 0:
+                    meta["duration"] = int(dur_f) if dur_f.is_integer() else dur_f
+            except (TypeError, ValueError):
+                pass
+            titulo = vd.get("title")
+            if titulo:
+                meta["title"] = titulo
+            thumbs = ((vd.get("thumbnail") or {}).get("thumbnails") or [])
+            if thumbs:
+                try:
+                    meta["thumbnail"] = sorted(
+                        thumbs, key=lambda t: t.get("width", 0)
+                    )[-1].get("url")
+                except Exception:
+                    pass
+        if "duration" not in meta:
+            m = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', html)
+            if m:
+                d = int(m.group(1))
+                if d > 0:
+                    meta["duration"] = d
+        if "duration" in meta:
+            break
+    if meta:
+        if len(_YT_META_CACHE) > 200:
+            _YT_META_CACHE.clear()
+        _YT_META_CACHE[vid] = meta
+        return meta
+    return None
+
+
+def _baixar_thumbnail_youtube(url: str, out_path: str) -> bool:
+    """Salva a thumbnail pública do YouTube em out_path (fallback de frame)."""
+    vid = _youtube_video_id_url(url)
+    if not vid:
+        return False
+    eh_short = "/shorts/" in (url or "").lower() or "/reel/" in (url or "").lower()
+    # Em Shorts o oar2 é o frame vertical (1080x1920); no watch é 16:9 e o
+    # maxresdefault é a melhor capa. Mantém hqdefault/hq2 como fallback.
+    nomes = (
+        ["oar2", "maxresdefault", "hqdefault", "hq2"]
+        if eh_short else
+        ["maxresdefault", "oar2", "hqdefault", "hq2"]
+    )
+    candidatos = [f"https://i.ytimg.com/vi/{vid}/{nome}.jpg" for nome in nomes]
+    pasta = os.path.dirname(out_path)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    for u in candidatos:
+        try:
+            req = urllib.request.Request(u, headers=_YT_HEADERS)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = resp.read()
+            if len(data) > 500 and data[:2] == b"\xff\xd8":
+                with open(out_path, "wb") as f:
+                    f.write(data)
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _ffmpeg_extrair_frame(stream_url: str, out_path: str, t: float) -> bool:
+    pasta = os.path.dirname(out_path)
+    if pasta:
+        os.makedirs(pasta, exist_ok=True)
+    try:
+        if os.path.exists(out_path):
+            os.remove(out_path)
+    except OSError:
+        pass
+    cmd = [
+        "ffmpeg", "-y", "-loglevel", "error",
+        "-ss", str(t), "-i", stream_url,
+        "-frames:v", "1", "-q:v", "3",
+        out_path,
+    ]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=60)
+    except Exception as e:
+        print(f"[frame] ffmpeg falhou: {e}")
+        return False
+    return r.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 500
+
+
 def obter_duracao(url: str) -> float | None:
-    """Retorna a duração do vídeo em segundos via yt-dlp (sem download)."""
+    """Retorna a duração do vídeo em segundos via yt-dlp (sem download).
+    Se o yt-dlp falhar (ex.: Shorts que o client padrão recusa), cai para os
+    metadados públicos da página do YouTube."""
     try:
         with yt_dlp.YoutubeDL(_ydl_opts()) as ydl:
             info = ydl.extract_info(url, download=False)
-        return info.get("duration")
+        dur = info.get("duration")
+        if dur and dur > 0:
+            return dur
     except Exception as e:
-        print(f"[duration] erro: {e}")
-        return None
+        print(f"[duration] erro yt-dlp: {e}")
+    meta = _meta_pagina_youtube(url)
+    if meta and meta.get("duration"):
+        return meta["duration"]
+    return None
+
+
+def extrair_frame_ex(url: str, out_path: str, t: float = 3.0) -> tuple[bool, str]:
+    """Como `extrair_frame`, mas informa a origem: ("frame") veio do ffmpeg no
+    stream real; ("thumb") é a thumbnail pública de fallback; ("") falhou.
+
+    Separar a origem evita cachear a capa como se fosse o frame do tempo `t`
+    (ver main.get_frame)."""
+    try:
+        # Clients JSLESS entregam formatos DASH video-only + HLS/HTTPS:
+        # pega o melhor vídeo até 720p (só precisamos do frame, áudio não importa).
+        ydl_opts = _ydl_opts(
+            format="bestvideo[height<=720][protocol^=http][ext=mp4]/bestvideo[height<=720][ext=mp4]/bestvideo[height<=720]/best[ext=mp4][height<=720]/best[height<=480]/bestvideo/best",
+        )
+        stream_url = None
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+            stream_url = info.get("url")
+            if not stream_url and info.get("requested_formats"):
+                stream_url = info["requested_formats"][0].get("url")
+        except Exception as e:
+            print(f"[frame] yt-dlp falhou: {e}")
+        if stream_url:
+            if _ffmpeg_extrair_frame(stream_url, out_path, t):
+                return True, "frame"
+            # Em Shorts o t pedido pode passar do fim do vídeo; tenta o início.
+            if t > 0 and _ffmpeg_extrair_frame(stream_url, out_path, 0):
+                return True, "frame"
+    except Exception as e:
+        print(f"[frame] erro: {e}")
+    if _baixar_thumbnail_youtube(url, out_path):
+        return True, "thumb"
+    return False, ""
 
 
 def extrair_frame(url: str, out_path: str, t: float = 3.0) -> bool:
     """Extrai 1 frame do vídeo (sem baixar tudo) via stream URL + ffmpeg.
-    Salva JPG em out_path. Retorna True/False. Pensado pra rodar em thread."""
-    try:
-        ydl_opts = _ydl_opts(
-            format="best[ext=mp4][height<=720]/best[ext=mp4]/best",
-        )
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-        stream_url = info.get("url")
-        if not stream_url and info.get("requested_formats"):
-            stream_url = info["requested_formats"][0].get("url")
-        if not stream_url:
-            return False
-
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        cmd = [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-ss", str(t), "-i", stream_url,
-            "-frames:v", "1", "-q:v", "3",
-            out_path,
-        ]
-        r = subprocess.run(cmd, capture_output=True, timeout=60)
-        return r.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 500
-    except Exception as e:
-        print(f"[frame] erro: {e}")
-        return False
+    Se o yt-dlp/stream falhar (ex.: Shorts/made-for-kids que o client do yt-dlp
+    recusa), usa a thumbnail pública do YouTube. Salva JPG em out_path.
+    Retorna True/False. Pensado pra rodar em thread."""
+    ok, _origem = extrair_frame_ex(url, out_path, t)
+    return ok
 
 
 def gerar_tarja_clips(tarja: dict, duracao: float) -> list:
@@ -1906,34 +2135,6 @@ async def processar_video(item: dict, clip_index: int, emit) -> str | None:
             else:
                 err_cut = r_cut.stderr.decode("utf-8", errors="replace")[-300:]
                 print(f"[DEBUG] Crop failed: {err_cut}")
-
-        # ── Limpeza de audio: tira a musica com copyright do clipe ──────────
-        # Roda DEPOIS do trim de proposito: aqui video_path ja e so o trecho
-        # que vai ser usado, entao o modelo processa 12s em vez do video
-        # inteiro baixado.
-        if item.get("limpar_audio") and _audio_do_clipe_e_usado(item):
-            await cb("status", "limpando_audio")
-            modo_limpeza = item.get("limpar_audio_modo") or "voz"
-            cache_voz = caminho_cache(
-                os.path.dirname(video_path), vid_id, inicio_s, fim_s,
-                manter=modo_limpeza,
-            )
-            ok_limpo = await asyncio.to_thread(
-                limpar_audio_do_video, video_path, cache_voz, modo_limpeza
-            )
-            if not ok_limpo:
-                # Abortar e proposital. Seguir com o audio original entregaria
-                # o OPOSTO do que foi pedido, parecendo certo: no modo voz, um
-                # video com a musica protegida que o usuario publicaria confiando
-                # no botao; no modo sons, a narracao que ele queria fora.
-                motivo = ("deixaria a música com copyright no vídeo"
-                          if modo_limpeza == "voz"
-                          else "deixaria a voz original no vídeo")
-                raise RuntimeError(
-                    f"A limpeza de áudio falhou, então o vídeo não foi gerado "
-                    f"(seguir com o áudio original {motivo}). "
-                    f"Tente gerar de novo."
-                )
 
         os.makedirs(OUTPUT_DIR, exist_ok=True)
         # Nomear o arquivo com o título do vídeo de forma limpa/segura

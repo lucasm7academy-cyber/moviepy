@@ -12,7 +12,6 @@ export default defineConfig({
     port: 5174,
     proxy: {
       '/api': { target: `http://${BACKEND}:8090`, changeOrigin: true },
-      '/voz': { target: `http://${BACKEND}:8095`, changeOrigin: true },
       '/ws':  { target: `ws://${BACKEND}:8090`,  changeOrigin: true, ws: true },
     },
   },
