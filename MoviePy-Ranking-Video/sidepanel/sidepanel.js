@@ -12,10 +12,25 @@ let currentTabVideoTitle = "";
 let activePositionEditing = 1; // Default position being edited
 let pendingParentAction = null; // ação pedida pelo HUD da página (MP_EDIT_ITEM / MP_FOCUS_TITLE)
 let tituloSaveTimer = null; // autosave do Título Geral (debounce enquanto digita)
+const alturaSaveTimers = { title_y: null, itens_y: null }; // debounce por campo
 // true = o proximo Z/X/Enter cria uma posicao NOVA (fluxo sequencial). O painel
 // so espelha o tempo no preview; quem grava e o service worker. false = usuario
 // clicou num card/+ posicao e esta editando explicitamente aquele item.
 let planejandoNovo = true;
+
+// Modo somente-preview: `sidepanel.html?preview=1` carregado no iframe flutuante
+// que o content script abre do outro lado da página do YouTube quando o painel
+// embutido está aberto (atalho Ç). Mostra só o preview 9:16, sem controles.
+const MODO_PREVIEW = (() => {
+  try { return new URLSearchParams(location.search).has("preview"); } catch (e) { return false; }
+})();
+if (MODO_PREVIEW) document.documentElement.classList.add("mpp-preview-only");
+// `?embed=1`: iframe do painel embutido na página do YouTube. O preview 9:16
+// não é desenhado dentro dele (fica no iframe flutuante do outro lado da tela).
+const MODO_EMBED = (() => {
+  try { return new URLSearchParams(location.search).has("embed"); } catch (e) { return false; }
+})();
+if (MODO_EMBED) document.documentElement.classList.add("mpp-embed");
 
 function escapeHtml(v) {
   return String(v == null ? "" : v).replace(/[&<>"\']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -32,14 +47,22 @@ function registrarEdicaoManual(posicao) {
 }
 let draggedCard = null; // Track currently dragged position card
 let availableMusicList = [];
+// Marca para NOVOS projetos (local da extensão). "" = Sem marca (legado).
+// Nunca é aplicada retroativamente ao projeto já selecionado.
+const MARCA_SELECAO_KEY = "selectedMarcaId";
+let marcasLista = []; // GET /api/marcas (inclui inativas)
+let marcasCarregadas = false; // true = GET /api/marcas respondeu com sucesso
+let marcaSelecionadaId = "";
+let overlaysCatalogo = []; // GET /api/overlays filtrado (exists !== false)
 
 // ── Constants for UI Preview ──
 // Presets de projeto novo — espelham RANKING_COR_TITULO_DEFAULT e
 // RANKING_TRILHA_MODO_DEFAULT no backend. Sao so o ponto de partida:
 // os dois seguem editaveis no painel depois de criado.
 const COR_TITULO_PRESET = "Amarelo";
-// Modo da trilha não é mais editável no painel: projetos novos nascem em 50_50.
-const TRILHA_MODO_PRESET = "50_50";
+// Modo da trilha não é mais editável no painel: projetos novos nascem em
+// 100_musica (música nossa em 100%, áudio original mudo); O alterna no HUD.
+const TRILHA_MODO_PRESET = "100_musica";
 
 const CORES_HEX = {
   Branco: '#FFFFFF', Amarelo: '#FFD400', Preto: '#000000',
@@ -50,6 +73,7 @@ const CORES_HEX = {
 const connDot = document.getElementById("connDot");
 const connMsg = document.getElementById("connMsg");
 const heroStatus = document.getElementById("heroStatus");
+const marcaNovaSelect = document.getElementById("marcaNovaSelect");
 
 const rankingSelect = document.getElementById("rankingSelect");
 const rankingStatusBadge = document.getElementById("rankingStatusBadge");
@@ -64,10 +88,16 @@ const rankingItemsTitle = document.getElementById("rankingItemsTitle");
 const selectedRankingConfig = document.getElementById("selectedRankingConfig");
 const globalTitleInput = document.getElementById("globalTitleInput");
 const globalColorSelect = document.getElementById("globalColorSelect");
+const globalOverlaySelect = document.getElementById("globalOverlaySelect");
 const btnDeleteRanking = document.getElementById("btnDeleteRanking");
 const rankingColorSchemeSelect = document.getElementById("rankingColorSchemeSelect");
 const rankingLayoutModoSelect = document.getElementById("rankingLayoutModoSelect");
 const globalTrilhaFundoSelect = document.getElementById("globalTrilhaFundoSelect");
+const globalTitleYInput = document.getElementById("globalTitleYInput");
+const globalTitleYVal = document.getElementById("globalTitleYVal");
+const globalItensYInput = document.getElementById("globalItensYInput");
+const globalItensYVal = document.getElementById("globalItensYVal");
+const globalItensYField = document.getElementById("globalItensYField");
 
 const itemTitleInput = document.getElementById("itemTitleInput");
 const itemUrlInput = document.getElementById("itemUrlInput");
@@ -79,6 +109,8 @@ const trimTrackFill = document.getElementById("trimTrackFill");
 const trimValDisplay = document.getElementById("trimValDisplay");
 const btnSyncTrimInicio = document.getElementById("btnSyncTrimInicio");
 const btnSyncTrimFim = document.getElementById("btnSyncTrimFim");
+const videoYInput = document.getElementById("videoYInput");
+const videoYVal = document.getElementById("videoYVal");
 
 // Duração real conhecida do vídeo atualmente carregado no editor.
 // `duracaoAtualUrl` amarra o valor ao link do item: respostas atrasadas de
@@ -155,6 +187,7 @@ function aplicarModoProjeto(tipo) {
   if (globalTitleLabel) globalTitleLabel.textContent = isVideo ? "Título do vídeo" : "Título do ranking";
   if (btnDeleteRanking) btnDeleteRanking.title = isVideo ? "Excluir vídeo" : "Excluir ranking";
   if (rankingColorSchemeField) rankingColorSchemeField.style.display = isVideo ? "none" : "";
+  if (globalItensYField) globalItensYField.style.display = isVideo ? "none" : "";
   if (livePreviewItemsList) {
     livePreviewItemsList.style.display = isVideo ? "none" : "";
     if (isVideo) livePreviewItemsList.innerHTML = "";
@@ -180,13 +213,234 @@ async function recarregarTudo() {
   if (!ok) return false;
   loadRankings();
   loadMusic();
+  loadOverlays();
+  loadMarcas();
   startRankingStatusPolling();
   return true;
 }
 
+// ── Marca para NOVOS projetos ──────────────────────────────────────────────
+function normalizarMarcas(lista) {
+  return (Array.isArray(lista) ? lista : [])
+    .filter((m) => m && m.id)
+    .map((m) => ({
+      id: String(m.id),
+      nome: m.nome || String(m.id),
+      ativo: !!m.ativo,
+      pasta: m.pasta || "",
+      overlay: m.overlay == null ? null : String(m.overlay),
+      overlays: Array.isArray(m.overlays) ? m.overlays.map(String) : [],
+      fonte: m.fonte || "",
+      musicas: Array.isArray(m.musicas) ? m.musicas.map(String) : [],
+      locucao_final: m.locucao_final == null ? null : String(m.locucao_final)
+    }));
+}
+
+async function loadMarcas() {
+  try {
+    const res = await fetch(`${API_URL}/api/marcas`);
+    if (!res.ok) return false;
+    marcasLista = normalizarMarcas(await res.json());
+    marcasCarregadas = true;
+    renderMarcaNovaSelect();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function renderMarcaNovaSelect() {
+  if (!marcaNovaSelect) return;
+  const id = marcaSelecionadaId || "";
+  let html = '<option value="">Sem marca</option>';
+  let achouAtual = false;
+  marcasLista.forEach((m) => {
+    const selecionada = m.id === id;
+    if (selecionada) achouAtual = true;
+    const label = m.ativo ? m.nome : `${m.nome} (inativa)`;
+    const disabled = !m.ativo && !selecionada ? " disabled" : "";
+    html += `<option value="${escapeHtml(m.id)}"${disabled}>${escapeHtml(label)}</option>`;
+  });
+  if (id && !achouAtual) {
+    html += `<option value="${escapeHtml(id)}">${escapeHtml(id)} (indisponível)</option>`;
+  }
+  marcaNovaSelect.innerHTML = html;
+  marcaNovaSelect.value = id;
+  const marcaAtual = marcasLista.find((m) => m.id === id);
+  const invalida = !!id && marcasCarregadas && (!marcaAtual || !marcaAtual.ativo);
+  marcaNovaSelect.classList.toggle("inativa", invalida);
+}
+
+// Ciclo local (fallback sem aba do YouTube): delega ao SW, que é dono do ciclo
+// e dispara HUD_REFRESH para as abas abertas.
+async function ciclarMarcaNovaLocal() {
+  const res = await new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ type: "HUD_CYCLE_MARCA" }, (r) => {
+        if (chrome.runtime.lastError) return resolve(null);
+        resolve(r || null);
+      });
+    } catch (e) {
+      resolve(null);
+    }
+  });
+  if (res && res.ok) {
+    marcaSelecionadaId = String(res.id || "");
+    renderMarcaNovaSelect();
+    showStatusMessage("Novos projetos: " + (res.label || "Sem marca"), "success");
+  } else {
+    showStatusMessage((res && res.erro) || "Não foi possível trocar a marca", "error");
+  }
+}
+
+// ── Modo somente-preview (iframe flutuante da página do YouTube) ──────────────
+let previewSomenteAssinatura = "";
+let previewSomenteMidiaKey = "";
+let previewSomenteTimer = null;
+
+function assinaturaPreviewSomente(ranking, posEditing) {
+  const itens = (ranking.itens || []).map((it) => [
+    it.posicao, it.titulo_item || "", it.link || "",
+    Number(it.trim_inicio_s) || 0, Number(it.trim_fim_s) || 0,
+    it.video_y != null ? it.video_y : "",
+    it.tarja ? JSON.stringify(it.tarja) : "",
+    it.duracao_original_s != null ? it.duracao_original_s : ""
+  ]);
+  return JSON.stringify([
+    ranking.id, ranking.tipo || "ranking", ranking.titulo_geral || "",
+    ranking.title_y, ranking.itens_y, ranking.overlay || "",
+    ranking.cor_titulo || "", ranking.esquema_cores || "",
+    ranking.layout_modo || "",
+    ranking.marca ? [ranking.marca.id, ranking.marca.mostrar_titulo] : null,
+    posEditing, itens
+  ]);
+}
+
+function aplicarPreviewSomente(ranking) {
+  activeRankingData = ranking;
+  if (!Array.isArray(activeRankingData.itens)) activeRankingData.itens = [];
+  aplicarModoProjeto(activeRankingData.tipo || "ranking");
+  if (livePreviewArea) livePreviewArea.style.display = "flex";
+
+  const itens = activeRankingData.itens.slice().sort((a, b) => (a.posicao || 0) - (b.posicao || 0));
+  if (itens.length === 0) {
+    activePositionEditing = null;
+    previewSomenteMidiaKey = "";
+    limparMidiaPreview();
+    updateLivePreviewTarjaDOM(null);
+  } else {
+    let item = itens.find((it) => it.posicao === activePositionEditing);
+    if (!item) {
+      item = itens[0];
+      activePositionEditing = item.posicao;
+    }
+    updateLivePreviewTarjaDOM(item);
+    const mediaKey = `${item.link || ""}|${Number(item.trim_inicio_s) || 0}`;
+    if (mediaKey !== previewSomenteMidiaKey) {
+      previewSomenteMidiaKey = mediaKey;
+      if (item.link) {
+        triggerLivePreviewLoading(item.link, item.titulo_item || "", Number(item.trim_inicio_s) || 0);
+      } else {
+        limparMidiaPreview();
+      }
+    }
+  }
+  updateLivePreviewOverlay();
+  updateLivePreviewItems();
+  // video_y / layout também mudam o enquadramento do frame no preview.
+  updateLivePreviewPlacement();
+}
+
+async function atualizarPreviewSomente() {
+  if (!activeRankingId) return;
+  try {
+    const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`);
+    if (!res.ok) return;
+    const ranking = await res.json();
+    if (!ranking || ranking.id !== activeRankingId) return;
+    const assinatura = assinaturaPreviewSomente(ranking, activePositionEditing);
+    if (assinatura === previewSomenteAssinatura) return;
+    aplicarPreviewSomente(ranking);
+    previewSomenteAssinatura = assinaturaPreviewSomente(ranking, activePositionEditing);
+  } catch (e) {
+    /* API fora do ar: mantém o último preview */
+  }
+}
+
+function configurarListenersMidiaPreview() {
+  // Refresh frame placement when the live preview image finishes loading
+  livePreviewFrame.addEventListener("load", () => {
+    previewLoadingBadge.style.display = "none";
+    livePreviewFallback.style.opacity = "0";
+    livePreviewBlurBg.style.opacity = livePreviewBlurBg.style.display === "none" ? "0" : "1";
+    livePreviewFrame.style.opacity = "1";
+    updateLivePreviewPlacement();
+  });
+  livePreviewFrame.addEventListener("error", () => {
+    previewLoadingBadge.style.display = "none";
+    // O backend devolve 404 para alguns links (ex.: Shorts sem stream via
+    // yt-dlp). Nesse caso o preview segue com a thumbnail do YouTube, sem
+    // travar no "Carregando..." nem deixar o quadro em branco.
+    livePreviewFallback.style.opacity = "1";
+    livePreviewBlurBg.style.opacity = "0";
+    livePreviewFrame.style.opacity = "0";
+  });
+  livePreviewBlurBg.addEventListener("error", () => {
+    livePreviewBlurBg.style.opacity = "0";
+    livePreviewBlurBg.style.display = "none";
+  });
+}
+
+function iniciarPreviewSomente() {
+  configurarListenersMidiaPreview();
+  configurarMensagensPainel();
+
+  chrome.storage.local.get(["apiUrl", "lastRankingId", "panelEditing"], (result) => {
+    if (result.apiUrl) API_URL = result.apiUrl;
+    if (result.lastRankingId) activeRankingId = result.lastRankingId;
+    const pe = result.panelEditing;
+    if (pe && pe.rid === activeRankingId && pe.pos != null) {
+      activePositionEditing = Number(pe.pos) || 1;
+    }
+    void atualizarPreviewSomente();
+    if (previewSomenteTimer) clearInterval(previewSomenteTimer);
+    previewSomenteTimer = setInterval(() => {
+      if (!document.hidden) void atualizarPreviewSomente();
+    }, 600);
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.lastRankingId) {
+      const novo = changes.lastRankingId.newValue || "";
+      if (novo && novo !== activeRankingId) {
+        activeRankingId = novo;
+        activePositionEditing = null;
+        previewSomenteAssinatura = "";
+        previewSomenteMidiaKey = "";
+        void atualizarPreviewSomente();
+      }
+    }
+    if (changes.panelEditing) {
+      const pe = changes.panelEditing.newValue;
+      if (pe && pe.rid === activeRankingId && pe.pos != null) {
+        const pos = Number(pe.pos);
+        if (pos !== activePositionEditing) {
+          activePositionEditing = pos;
+          void atualizarPreviewSomente();
+        }
+      }
+    }
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  if (MODO_PREVIEW) {
+    iniciarPreviewSomente();
+    return;
+  }
   // Carrega o último projeto e a última escolha de tipo (API URL fixa em localhost:8090).
-  chrome.storage.local.get(["apiUrl", "lastRankingId", PROJETO_TIPO_STORAGE_KEY], (result) => {
+  chrome.storage.local.get(["apiUrl", "lastRankingId", PROJETO_TIPO_STORAGE_KEY, MARCA_SELECAO_KEY], (result) => {
     if (result.apiUrl) {
       API_URL = result.apiUrl;
     }
@@ -194,9 +448,20 @@ document.addEventListener("DOMContentLoaded", () => {
       activeRankingId = result.lastRankingId;
     }
     createProjectType = normalizarTipoProjeto(result[PROJETO_TIPO_STORAGE_KEY]);
+    marcaSelecionadaId = String(result[MARCA_SELECAO_KEY] || "");
+    renderMarcaNovaSelect();
     atualizarPainelCriacao();
     aplicarModoProjeto(createProjectType);
     recarregarTudo();
+  });
+
+  // B no HUD/painel embutido ou troca feita em outra aba reflete aqui.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes) return;
+    if (Object.prototype.hasOwnProperty.call(changes, MARCA_SELECAO_KEY)) {
+      marcaSelecionadaId = String(changes[MARCA_SELECAO_KEY].newValue || "");
+      renderMarcaNovaSelect();
+    }
   });
 
   // Mensagens do content script (HUD embutido na página do YouTube).
@@ -218,6 +483,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // ── Setup Listeners ──
 function setupEventListeners() {
+  // Marca dos NOVOS projetos: salva a preferência local, não toca no projeto ativo.
+  if (marcaNovaSelect) {
+    marcaNovaSelect.addEventListener("change", (e) => {
+      marcaSelecionadaId = e.target.value || "";
+      try { chrome.storage.local.set({ [MARCA_SELECAO_KEY]: marcaSelecionadaId }); } catch (err) { /* ignore */ }
+      const m = marcasLista.find((x) => x.id === marcaSelecionadaId);
+      renderMarcaNovaSelect();
+      showStatusMessage(
+        marcaSelecionadaId ? "Novos projetos: " + (m ? m.nome : marcaSelecionadaId) : "Novos projetos: sem marca",
+        "success"
+      );
+    });
+  }
+
   // Change selected project
   rankingSelect.addEventListener("change", (e) => {
     activeRankingId = e.target.value;
@@ -259,6 +538,40 @@ function setupEventListeners() {
         showStatusMessage(isVideo ? "Erro ao excluir vídeo" : "Erro ao excluir ranking", "error");
         checkApiConnection();
       }
+    });
+  }
+
+  // Alturas do título e da lista: preview acompanha na hora, PATCH com debounce
+  function agendarSalvarAltura(campo, valor) {
+    if (!activeRankingId) return;
+    if (alturaSaveTimers[campo]) clearTimeout(alturaSaveTimers[campo]);
+    const rid = activeRankingId;
+    alturaSaveTimers[campo] = setTimeout(async () => {
+      alturaSaveTimers[campo] = null;
+      if (!rid || rid !== activeRankingId) return;
+      try {
+        await fetch(`${API_URL}/api/ranking/${rid}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ [campo]: valor })
+        });
+      } catch (err) { /* silencioso */ }
+    }, 250);
+  }
+  if (globalTitleYInput) {
+    globalTitleYInput.addEventListener("input", (e) => {
+      const val = parseInt(e.target.value, 10) || 220;
+      if (globalTitleYVal) globalTitleYVal.textContent = val + "px";
+      if (activeRankingData) { activeRankingData.title_y = val; updateLivePreviewItems(); }
+      agendarSalvarAltura("title_y", val);
+    });
+  }
+  if (globalItensYInput) {
+    globalItensYInput.addEventListener("input", (e) => {
+      const val = parseInt(e.target.value, 10) || 820;
+      if (globalItensYVal) globalItensYVal.textContent = val + "px";
+      if (activeRankingData) { activeRankingData.itens_y = val; updateLivePreviewItems(); }
+      agendarSalvarAltura("itens_y", val);
     });
   }
 
@@ -310,6 +623,29 @@ function setupEventListeners() {
       showStatusMessage("Erro ao salvar título", "error");
     }
   });
+
+  // Change overlay/mascara for the selected ranking
+  if (globalOverlaySelect) {
+    globalOverlaySelect.addEventListener("change", async (e) => {
+      if (!activeRankingId) return;
+      const overlayVal = e.target.value || "";
+      try {
+        const res = await fetch(`${API_URL}/api/ranking/${activeRankingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ overlay: overlayVal })
+        });
+        if (res.ok) {
+          if (activeRankingData) activeRankingData.overlay = overlayVal || null;
+          updateLivePreviewOverlay();
+          showStatusMessage("Overlay atualizado!", "success");
+        }
+      } catch (err) {
+        console.error("Erro ao salvar overlay:", err);
+        showStatusMessage("Erro ao salvar overlay", "error");
+      }
+    });
+  }
 
   // Change global title color select for the selected ranking
   globalColorSelect.addEventListener("change", async (e) => {
@@ -441,6 +777,39 @@ function setupEventListeners() {
   trimInicioSlider.addEventListener("change", saveCurrentItemEditorData);
   trimFimSlider.addEventListener("change", saveCurrentItemEditorData);
 
+  // Altura do vídeo (video_y do item): preview acompanha ao vivo enquanto
+  // arrasta e o item é salvo no backend com debounce (o preview flutuante do
+  // YouTube também recebe a mudança pelo polling).
+  let videoYSaveTimer = null;
+  function agendarSalvarVideoY() {
+    if (!activeRankingId || !activePositionEditing) return;
+    const rid = activeRankingId;
+    const pos = activePositionEditing;
+    if (videoYSaveTimer) clearTimeout(videoYSaveTimer);
+    videoYSaveTimer = setTimeout(() => {
+      videoYSaveTimer = null;
+      if (rid !== activeRankingId || pos !== activePositionEditing) return;
+      void saveCurrentItemEditorData();
+    }, 250);
+  }
+  if (videoYInput) {
+    videoYInput.addEventListener("input", (e) => {
+      const parsed = parseInt(e.target.value, 10);
+      const val = Number.isFinite(parsed) ? Math.max(-800, Math.min(800, parsed)) : 150;
+      if (videoYVal) videoYVal.textContent = val + "px";
+      if (activeRankingData && Array.isArray(activeRankingData.itens)) {
+        const item = activeRankingData.itens.find((it) => it.posicao === activePositionEditing);
+        if (item) item.video_y = val;
+      }
+      updateLivePreviewPlacement();
+      agendarSalvarVideoY();
+    });
+    videoYInput.addEventListener("change", () => {
+      if (videoYSaveTimer) { clearTimeout(videoYSaveTimer); videoYSaveTimer = null; }
+      void saveCurrentItemEditorData();
+    });
+  }
+
   // Sync cut ranges with active YouTube tab time
   btnSyncTrimInicio.addEventListener("click", async () => {
     const time = await getYouTubeActiveTabTime();
@@ -521,33 +890,47 @@ function setupEventListeners() {
     }
   });
 
-  // Refresh frame placement when the live preview image finishes loading
-  livePreviewFrame.addEventListener("load", () => {
-    previewLoadingBadge.style.display = "none";
-    livePreviewFallback.style.opacity = "0";
-    livePreviewBlurBg.style.opacity = livePreviewBlurBg.style.display === "none" ? "0" : "1";
-    livePreviewFrame.style.opacity = "1";
-    updateLivePreviewPlacement();
-  });
-  livePreviewFrame.addEventListener("error", () => {
-    previewLoadingBadge.style.display = "none";
-    // O backend devolve 404 para alguns links (ex.: Shorts sem stream via
-    // yt-dlp). Nesse caso o preview segue com a thumbnail do YouTube, sem
-    // travar no "Carregando..." nem deixar o quadro em branco.
-    livePreviewFallback.style.opacity = "1";
-    livePreviewBlurBg.style.opacity = "0";
-    livePreviewFrame.style.opacity = "0";
-  });
-  livePreviewBlurBg.addEventListener("error", () => {
-    livePreviewBlurBg.style.opacity = "0";
-    livePreviewBlurBg.style.display = "none";
-  });
+  configurarListenersMidiaPreview();
+  configurarMensagensPainel();
+}
 
-  // YouTube shortcuts: quem salva é o service worker (funciona com o painel
-  // fechado). O painel só responde ao ping e atualiza a lista quando o worker
-  // avisa que uma posição nova foi criada.
+// YouTube shortcuts: quem salva é o service worker (funciona com o painel
+// fechado). O painel só responde ao ping e atualiza a lista quando o worker
+// avisa que uma posição nova foi criada.
+function configurarMensagensPainel() {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || !message.type) return false;
+    if (MODO_PREVIEW) {
+      // O iframe do preview só observa: o painel embutido é quem responde ao
+      // PANEL_PING e trata os atalhos. Aqui recarregamos o projeto quando o
+      // worker avisa que algo mudou (criar projeto, cortes, campo, fila).
+      if (message.type === "PANEL_PING") return false;
+      if (message.type === "COMPANION_PROJECT_CHANGED") {
+        if (message.rid && message.rid !== activeRankingId) {
+          activeRankingId = message.rid;
+          activePositionEditing = null;
+          previewSomenteAssinatura = "";
+          previewSomenteMidiaKey = "";
+        }
+      } else if (message.type === "COMPANION_ITEM_ADDED") {
+        if (message.rid) activeRankingId = message.rid;
+        if (message.posicao) activePositionEditing = Number(message.posicao);
+      }
+      if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END") {
+        // Z/X: mostra o frame do ponto capturado no preview flutuante na hora,
+        // mesmo antes do Enter salvar o item (o embed não tem preview visível).
+        const t = Number(message.time);
+        const u = String(message.url || "").trim();
+        if (Number.isFinite(t) && u) {
+          triggerLivePreviewLoading(u, message.title || "", t);
+        }
+        return false;
+      }
+      if (message.type.indexOf("COMPANION_") === 0) {
+        void atualizarPreviewSomente();
+      }
+      return false;
+    }
     if (message.type === "PANEL_PING") {
       sendResponse({ painel: true });
       return false;
@@ -603,6 +986,11 @@ function setupEventListeners() {
           if (rankingColorSchemeSelect) rankingColorSchemeSelect.value = message.value;
           updateLivePreviewItems();
           showStatusMessage("Esquema de cores atualizado!", "success");
+        } else if (message.field === "overlay") {
+          activeRankingData.overlay = message.value || null;
+          if (globalOverlaySelect) globalOverlaySelect.value = message.value || "";
+          updateLivePreviewOverlay();
+          showStatusMessage("Overlay atualizado!", "success");
         } else if (message.field === "trilha_fundo") {
           activeRankingData.trilha_fundo = message.value;
           if (message.trilha_modo) activeRankingData.trilha_modo = message.trilha_modo;
@@ -670,7 +1058,8 @@ async function aplicarTrimDoAtalho(message) {
   const itens = activeRankingData.itens || [];
   if (itens.length === 0) {
     // Projeto vazio: a posição #1 nasce no Enter (service worker). Aqui só
-    // confirmamos o atalho sem criar um item duplicado.
+    // mostramos o frame/tempo no preview, sem criar um item duplicado.
+    if (msgUrl) triggerLivePreviewLoading(msgUrl, msgTitle || itemTitleInput.value.trim(), time);
     showStatusMessage(`${tipo === "inicio" ? "Início" : "Fim"}: ${time.toFixed(1)}s`, "success");
     return;
   }
@@ -869,19 +1258,76 @@ function updateStatus(message, state) {
   }
 }
 
+// Overlays disponíveis no projeto: com snapshot `projeto.marca`, só as
+// alternativas de marca.overlays (+ Nenhum manual); sem marca, catálogo todo.
+function renderOverlaySelect(ranking) {
+  if (!globalOverlaySelect) return;
+  const idsBase = overlaysCatalogo.map((o) => String(o.id));
+  let ids = idsBase;
+  if (ranking && ranking.marca) {
+    const alternativas = Array.isArray(ranking.marca.overlays) ? ranking.marca.overlays.map(String) : [];
+    ids = idsBase.length ? alternativas.filter((id) => idsBase.includes(id)) : alternativas;
+  }
+  const atual = ranking && ranking.overlay ? String(ranking.overlay) : "";
+  // Overlay já gravado fora da lista continua visível (verdade do projeto).
+  if (atual && !ids.includes(atual)) ids = ids.concat([atual]);
+  globalOverlaySelect.innerHTML =
+    '<option value="">Nenhum</option>' +
+    ids.map((id) => `<option value="${escapeHtml(id)}">Overlay ${escapeHtml(id)}</option>`).join("");
+  globalOverlaySelect.value = atual ? atual : "";
+}
+
+async function loadOverlays() {
+  if (!globalOverlaySelect) return;
+  try {
+    const res = await fetch(`${API_URL}/api/overlays`);
+    if (!res.ok) return;
+    const lista = await res.json();
+    overlaysCatalogo = (lista || []).filter((o) => o && o.id && o.exists !== false);
+    renderOverlaySelect(activeRankingData);
+  } catch (e) { /* silencioso */ }
+}
+
+// Músicas permitidas no projeto: com snapshot `projeto.marca`, só
+// marca.musicas (vazia => nenhuma); sem marca, pasta music/ inteira (legado).
+function musicasPermitidasDoProjeto(projeto, todas) {
+  const base = (Array.isArray(todas) ? todas : []).filter((m) => m && m.file);
+  if (!projeto || !projeto.marca) return base;
+  const permitidas = Array.isArray(projeto.marca.musicas) ? projeto.marca.musicas.map(String) : [];
+  return permitidas
+    .map((file) => {
+      const m = base.find((x) => x.file === file);
+      return m || { file, label: file.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") };
+    })
+    .filter((m) => m && m.file);
+}
+
+function renderMusicasSelect(ranking) {
+  if (!globalTrilhaFundoSelect) return;
+  const permitidas = musicasPermitidasDoProjeto(ranking, availableMusicList);
+  const atual = ranking && ranking.trilha_fundo && ranking.trilha_fundo !== "none" ? String(ranking.trilha_fundo) : "none";
+  const vistos = new Set();
+  let html = '<option value="none">Sem música</option>';
+  permitidas.forEach((m) => {
+    if (vistos.has(m.file)) return;
+    vistos.add(m.file);
+    html += `<option value="${escapeHtml(m.file)}">${escapeHtml(m.label || m.file)}</option>`;
+  });
+  if (atual !== "none" && !vistos.has(atual)) {
+    const full = (availableMusicList || []).find((m) => m && m.file === atual);
+    const label = (full && full.label) || atual.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    html += `<option value="${escapeHtml(atual)}">${escapeHtml(label)}</option>`;
+  }
+  globalTrilhaFundoSelect.innerHTML = html;
+  globalTrilhaFundoSelect.value = atual;
+}
+
 async function loadMusic() {
   try {
     const res = await fetch(`${API_URL}/api/music`);
     if (res.ok) {
       availableMusicList = await res.json();
-      if (!globalTrilhaFundoSelect) return;
-      globalTrilhaFundoSelect.innerHTML = '<option value="none">Sem música</option>';
-      availableMusicList.forEach((m) => {
-        globalTrilhaFundoSelect.innerHTML += `<option value="${m.file}">${m.label}</option>`;
-      });
-      if (activeRankingData) {
-        globalTrilhaFundoSelect.value = activeRankingData.trilha_fundo || "none";
-      }
+      renderMusicasSelect(activeRankingData);
     }
   } catch (e) {
     console.error("Erro ao carregar músicas:", e);
@@ -1039,10 +1485,17 @@ async function loadRankingDetails(rid) {
     }
 
     if (document.activeElement !== globalTitleInput) globalTitleInput.value = ranking.titulo_geral || "";
+    renderOverlaySelect(ranking);
     if (globalColorSelect) globalColorSelect.value = ranking.cor_titulo || COR_TITULO_PRESET;
     if (rankingColorSchemeSelect) rankingColorSchemeSelect.value = ranking.esquema_cores || "colorido";
     const layoutModoVal = ranking.layout_modo || "auto";
     if (rankingLayoutModoSelect) rankingLayoutModoSelect.value = ["auto", "horizontal", "shorts"].includes(layoutModoVal) ? layoutModoVal : "auto";
+    const titleYAtual = (ranking.title_y === null || ranking.title_y === undefined) ? 220 : (Number(ranking.title_y) || 220);
+    const itensYAtual = (ranking.itens_y === null || ranking.itens_y === undefined) ? 820 : (Number(ranking.itens_y) || 820);
+    if (globalTitleYInput) globalTitleYInput.value = titleYAtual;
+    if (globalTitleYVal) globalTitleYVal.textContent = titleYAtual + "px";
+    if (globalItensYInput) globalItensYInput.value = itensYAtual;
+    if (globalItensYVal) globalItensYVal.textContent = itensYAtual + "px";
 
     // Sync music inputs (Preset automático com música aleatória + 50_50)
     if (globalTrilhaFundoSelect) {
@@ -1056,8 +1509,14 @@ async function loadRankingDetails(rid) {
       // Antes esta condicao tratava "none" como vazio: escolher "Sem musica de
       // fundo" era desfeito no sync seguinte por uma trilha sorteada, e nao havia
       // como renderizar um ranking sem musica.
+      const temSnapshotMarca = !!(ranking.marca && typeof ranking.marca === "object");
       if (!travado && ranking.trilha_fundo == null) {
-        if (availableMusicList && availableMusicList.length > 0) {
+        // Com snapshot de marca, o sorteio usa só marca.musicas (vazia =>
+        // nenhuma música; nunca cai na pasta music/ inteira nem na marca futura).
+        const permitidasPreset = temSnapshotMarca
+          ? musicasPermitidasDoProjeto(ranking, availableMusicList)
+          : [];
+        if (!temSnapshotMarca && availableMusicList && availableMusicList.length > 0) {
           const randomIndex = Math.floor(Math.random() * availableMusicList.length);
           const randomMusic = availableMusicList[randomIndex].file;
           ranking.trilha_fundo = randomMusic;
@@ -1068,10 +1527,19 @@ async function loadRankingDetails(rid) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ trilha_fundo: randomMusic, trilha_modo: TRILHA_MODO_PRESET })
           }).catch(e => console.warn(e));
+        } else if (temSnapshotMarca && permitidasPreset.length > 0) {
+          const randomMusic = permitidasPreset[Math.floor(Math.random() * permitidasPreset.length)].file;
+          ranking.trilha_fundo = randomMusic;
+          ranking.trilha_modo = TRILHA_MODO_PRESET;
+          fetch(`${API_URL}/api/ranking/${rid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ trilha_fundo: randomMusic, trilha_modo: TRILHA_MODO_PRESET })
+          }).catch(e => console.warn(e));
         }
       }
-      
-      globalTrilhaFundoSelect.value = ranking.trilha_fundo || "none";
+
+      renderMusicasSelect(ranking);
     }
 
     if (!ranking.itens || ranking.itens.length === 0) {
@@ -1327,21 +1795,54 @@ async function criarProjetoImediato(tipo) {
   atualizarPainelCriacao();
 
   try {
+    // Marca dos NOVOS projetos (preferência local). Seleção inativa/inexistente
+    // bloqueia a criação com aviso — nunca cai em "Sem marca" em silêncio.
+    let marcaCriacao = null;
+    const marcaIdSel = marcaSelecionadaId || "";
+    if (marcaIdSel) {
+      if (!marcasCarregadas) await loadMarcas();
+      marcaCriacao = marcasLista.find((m) => m.id === marcaIdSel) || null;
+      if (marcasCarregadas && (!marcaCriacao || !marcaCriacao.ativo)) {
+        renderMarcaNovaSelect();
+        showStatusMessage(
+          marcaCriacao
+            ? `Marca "${marcaCriacao.nome}" está inativa — reselecione a marca para novos projetos`
+            : "Marca selecionada não existe mais — reselecione a marca para novos projetos",
+          "error",
+          true
+        );
+        if (marcaNovaSelect) { try { marcaNovaSelect.focus(); } catch (e) { /* ignore */ } }
+        return;
+      }
+    }
+
     let defaultMusic = null;
-    if (availableMusicList && availableMusicList.length > 0) {
-      const randomIndex = Math.floor(Math.random() * availableMusicList.length);
-      defaultMusic = availableMusicList[randomIndex].file;
+    const todasMusicas = Array.isArray(availableMusicList) ? availableMusicList : [];
+    if (marcaIdSel) {
+      // Só músicas do preset da marca (vazia => nenhuma).
+      const permitidas = marcaCriacao && Array.isArray(marcaCriacao.musicas) ? marcaCriacao.musicas : [];
+      const disponiveis = permitidas.filter((f) => todasMusicas.some((m) => m && m.file === f));
+      if (disponiveis.length > 0) {
+        defaultMusic = disponiveis[Math.floor(Math.random() * disponiveis.length)];
+      }
+    } else if (todasMusicas.length > 0) {
+      const randomIndex = Math.floor(Math.random() * todasMusicas.length);
+      defaultMusic = todasMusicas[randomIndex].file;
     }
 
     // Sem `quantidade`: o projeto nasce vazio e cresce a cada Enter.
     // Todo projeto novo é decrescente; `ordem` só vai para ranking.
     const payload = {
-      titulo_geral: isVideo ? "VÍDEO" : "RANKING",
+      // Ranking mantém o preset "RANKING"; vídeo fica sem título por padrão.
+      titulo_geral: isVideo ? "" : "RANKING",
       tipo: tipoNorm,
       trilha_modo: TRILHA_MODO_PRESET
     };
     if (!isVideo) {
       payload.ordem = "decrescente";
+    }
+    if (marcaIdSel) {
+      payload.marca_id = marcaIdSel;
     }
     if (defaultMusic) {
       payload.trilha_fundo = defaultMusic;
@@ -1354,9 +1855,16 @@ async function criarProjetoImediato(tipo) {
     });
 
     if (!res.ok) {
-      const errText = await res.text();
-      console.error("Erro ao criar projeto:", res.status, errText);
-      throw new Error(`HTTP ${res.status}`);
+      let detalhe = "";
+      try {
+        const errText = await res.text();
+        console.error("Erro ao criar projeto:", res.status, errText);
+        try {
+          const j = JSON.parse(errText);
+          detalhe = typeof j.detail === "string" ? j.detail : (j.detail ? JSON.stringify(j.detail) : "");
+        } catch (e2) { detalhe = ""; }
+      } catch (e) { /* ignore */ }
+      throw new Error(detalhe ? `${detalhe} (HTTP ${res.status})` : `HTTP ${res.status}`);
     }
     const newRanking = await res.json();
 
@@ -1368,7 +1876,7 @@ async function criarProjetoImediato(tipo) {
     chrome.storage.local.set({ lastRankingId: activeRankingId });
     showStatusMessage(
       isVideo
-        ? "Vídeo criado! Digite o título para começar."
+        ? "Vídeo criado! Título opcional — Z início · X fim."
         : "Ranking criado! Digite o título para começar.",
       "success"
     );
@@ -1378,7 +1886,12 @@ async function criarProjetoImediato(tipo) {
     focarTituloGeralDoProjeto();
   } catch (e) {
     console.error("Erro em criarProjetoImediato:", e);
-    showStatusMessage(isVideo ? "Falha ao criar o vídeo" : "Falha ao criar o ranking", "error");
+    showStatusMessage(
+      (isVideo ? "Falha ao criar o vídeo" : "Falha ao criar o ranking") +
+        (e && e.message ? `: ${e.message}` : ""),
+      "error",
+      true
+    );
   } finally {
     criandoProjeto = false;
   }
@@ -1591,6 +2104,14 @@ function populateFormWithItem(item) {
   trimInicioSlider.value = String(trimToStep(Math.min(Math.max(inicio, 0), maxInicial)));
   trimFimSlider.value = String(trimToStep(Math.min(Math.max(fim, 0), maxInicial)));
   const trimAplicado = updateDoubleSlider(true);
+
+  // Altura do vídeo do item (default do backend é VIDEO_Y_DEFAULT = 150).
+  const videoYItemRaw = item.video_y === null || item.video_y === undefined
+    ? 150 : Number(item.video_y);
+  const videoYItem = Number.isFinite(videoYItemRaw)
+    ? Math.max(-800, Math.min(800, Math.round(videoYItemRaw))) : 150;
+  if (videoYInput) videoYInput.value = String(videoYItem);
+  if (videoYVal) videoYVal.textContent = videoYItem + "px";
 
   // Show editor panel and configure title
   itemEditorSection.style.display = "flex";
@@ -1932,7 +2453,15 @@ function updateLivePreviewItems() {
   // Title rendering
   const title = (activeRankingData.titulo_geral || "").trim();
   if (livePreviewTitle) {
-    const titleY = activeRankingData.title_y || 220;
+    // Marca com mostrar_titulo=false: o título vira só nome de arquivo e não
+    // aparece no preview (nem no render).
+    const marcaProj = activeRankingData.marca;
+    if (marcaProj && marcaProj.mostrar_titulo === false) {
+      livePreviewTitle.style.display = "none";
+      livePreviewTitle.innerHTML = "";
+    } else {
+      livePreviewTitle.style.display = "";
+      const titleY = activeRankingData.title_y || 220;
     livePreviewTitle.style.top = `${(titleY / 19.2)}%`;
     
     const fontLabel = activeRankingData.font || "Padrão";
@@ -1967,6 +2496,7 @@ function updateLivePreviewItems() {
         livePreviewTitle.textContent = title;
         livePreviewTitle.style.color = "#FFFFFF"; // If only 1 line, always white
       }
+    }
     }
   }
 
@@ -2035,8 +2565,10 @@ function updateLivePreviewPlacement() {
   // _SHORTS_SCALE espelha RANKING_SHORTS_SCALE_RATIO no backend.
   const _W = 1080, _H = 1920, _VSCALE = 0.937, _HSCALE = 1.65, _SHORTS_SCALE = 1.0;
   const activeItem = activeRankingData && activeRankingData.itens ? activeRankingData.itens.find(it => it.posicao === activePositionEditing) : null;
-  // Altura vertical não é mais editável no painel: usa o valor salvo no item.
-  const videoY = Number(activeItem && activeItem.video_y) || 0;
+  // Altura vertical editável no editor do item (slider "Altura do vídeo");
+  // default 150 igual ao VIDEO_Y_DEFAULT do backend quando o item não tem o campo.
+  const videoYRaw = activeItem && activeItem.video_y != null ? Number(activeItem.video_y) : 150;
+  const videoY = Number.isFinite(videoYRaw) ? videoYRaw : 150;
   const urlPreview = (activeItem && activeItem.link) || itemUrlInput.value.trim() || "";
   const layoutModo = layoutModoEfetivo(urlPreview);
 
@@ -2143,9 +2675,13 @@ async function saveCurrentItemEditorData() {
   const title = itemTitleInput.value.trim();
   const trimInicio = parseFloat(trimInicioSlider.value) || 0;
   const trimFim = parseFloat(trimFimSlider.value) || 10;
-  // Campos que saíram da UI (altura, narração, transição, tarja) são preservados
-  // como estão no item, sem sobrescrever o que foi salvo antes.
-  const videoY = Number(itemAtual && itemAtual.video_y) || 0;
+  // Campos que saíram da UI (narração, transição, tarja) são preservados
+  // como estão no item, sem sobrescrever o que foi salvo antes. A altura do
+  // vídeo vem do slider do editor do item (fallback para o valor salvo).
+  const videoYRaw = videoYInput ? parseInt(videoYInput.value, 10) : NaN;
+  const videoY = Number.isFinite(videoYRaw)
+    ? Math.max(-800, Math.min(800, videoYRaw))
+    : (Number(itemAtual && itemAtual.video_y) || 0);
   const narration = itemAtual && itemAtual.narracao_texto ? itemAtual.narracao_texto : null;
   const transicaoSfx = (itemAtual && itemAtual.transicao_sfx) || "none";
   const transicaoTipo = (itemAtual && itemAtual.transicao_tipo) || "default";
@@ -2353,7 +2889,7 @@ function abrirCriacaoGlobal(tipo) {
     const key = (e.key || "").toLowerCase();
     const comAlt = e.altKey;
     if ((!digitando && !comAlt) || comAlt) {
-      const teclasPagina = ["n", "v", "t", "c", "e", "m", "i", "g", "z", "x"];
+      const teclasPagina = ["n", "v", "t", "c", "e", "m", "i", "g", "z", "x", "o", "a", "b", "ç"];
       if (!teclasPagina.includes(key)) return;
       // Com foco no painel, os atalhos pertencem à página do YouTube (mesma
       // caixa central de título, Z/X etc.). Sem aba do YouTube, cai no local.
@@ -2363,6 +2899,7 @@ function abrirCriacaoGlobal(tipo) {
         t: () => focarTituloGeral(),
         c: () => ciclarCor(),
         g: () => void gerarVideoEVoltar(),
+        b: () => void ciclarMarcaNovaLocal(),
       };
       e.preventDefault();
       if (window.parent && window.parent !== window) {

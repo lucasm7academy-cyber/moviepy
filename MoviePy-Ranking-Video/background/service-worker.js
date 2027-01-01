@@ -14,6 +14,9 @@
 
 const API_URL = "http://localhost:8090";
 const PENDING_KEY = "companionPending";
+// Marca escolhida para NOVOS projetos (local da extensão). "" = Sem marca
+// (legado). Nunca é aplicada retroativamente ao projeto ativo.
+const MARCA_SELECAO_KEY = "selectedMarcaId";
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -44,6 +47,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
         }
       });
     }
+  }
+  if (Object.prototype.hasOwnProperty.call(changes, MARCA_SELECAO_KEY)) {
+    notificarAbas({ type: "HUD_REFRESH" });
   }
 });
 
@@ -122,6 +128,96 @@ async function buscarMusicas() {
   }
 }
 
+// Lista de marcas do backend (inclui inativas). null = não foi possível ler
+// (offline/erro), diferente de [] (nenhuma marca cadastrada).
+async function buscarMarcas() {
+  try {
+    const r = await fetch(`${API_URL}/api/marcas`);
+    if (!r.ok) return null;
+    const j = await r.json();
+    return Array.isArray(j) ? j : [];
+  } catch (e) {
+    return null;
+  }
+}
+
+async function getMarcaSelecionadaId() {
+  try {
+    const r = await chrome.storage.local.get(MARCA_SELECAO_KEY);
+    return String((r && r[MARCA_SELECAO_KEY]) || "");
+  } catch (e) {
+    return "";
+  }
+}
+
+// Resolve a marca dos NOVOS projetos.
+// - Sem seleção: criação legada (sem marca_id).
+// - Seleção ativa: envia marca_id.
+// - Seleção inativa/inexistente: bloqueia com feedback explícito; jamais vira
+//   "Sem marca" em silêncio.
+async function resolverMarcaParaCriacao() {
+  const id = await getMarcaSelecionadaId();
+  if (!id) return { ok: true, id: "", marca: null, semValidacao: false };
+  const marcas = await buscarMarcas();
+  if (marcas === null) {
+    // Sem lista para validar agora: envia o id e o backend decide.
+    return { ok: true, id, marca: null, semValidacao: true };
+  }
+  const marca = marcas.find((m) => m && String(m.id) === id);
+  if (!marca) {
+    return { ok: false, erro: "A marca selecionada não existe mais. Reselecione uma marca (B ou painel)." };
+  }
+  if (!marca.ativo) {
+    return { ok: false, erro: `A marca "${marca.nome}" está inativa. Reselecione uma marca ativa (B ou painel).` };
+  }
+  return { ok: true, id, marca, semValidacao: false };
+}
+
+// Estado da marca dos NOVOS projetos para o HUD (painel fechado).
+async function infoMarcaNova() {
+  const id = await getMarcaSelecionadaId();
+  if (!id) return { id: "", nome: "", ativo: true, valida: true, existe: true };
+  const marcas = await buscarMarcas();
+  if (marcas === null) {
+    return { id, nome: id, ativo: true, valida: true, existe: true, offline: true };
+  }
+  const m = marcas.find((x) => x && String(x.id) === id);
+  if (!m) return { id, nome: id, ativo: false, valida: false, existe: false };
+  return { id, nome: m.nome || id, ativo: !!m.ativo, valida: !!m.ativo, existe: true };
+}
+
+// Ciclo da marca dos novos projetos: Sem marca -> ativas -> Sem marca.
+async function ciclarMarcaNova() {
+  const marcas = await buscarMarcas();
+  if (marcas === null) return { ok: false, erro: "Backend offline (localhost:8090)" };
+  const ativas = marcas
+    .filter((m) => m && m.id && m.ativo)
+    .map((m) => ({ id: String(m.id), nome: m.nome || String(m.id) }));
+  const opcoes = [{ id: "", nome: "Sem marca" }, ...ativas];
+  const atual = await getMarcaSelecionadaId();
+  let idx = opcoes.findIndex((o) => o.id === atual);
+  // Seleção inativa/desconhecida: o ciclo explícito recomeça em Sem marca.
+  const next = idx < 0 ? opcoes[0] : opcoes[(idx + 1) % opcoes.length];
+  await chrome.storage.local.set({ [MARCA_SELECAO_KEY]: next.id });
+  notificarAbas({ type: "HUD_REFRESH" });
+  return { ok: true, id: next.id, label: next.nome, marca: { id: next.id, nome: next.nome, ativo: true } };
+}
+
+// Músicas permitidas para um projeto: respeita o snapshot `projeto.marca`
+// (marca.musicas; vazia => nenhuma) e nunca a marca futura selecionada.
+// Sem marca no snapshot (legado) => todas as músicas.
+function musicasDoProjeto(rk, todas) {
+  if (!rk || !rk.marca) return listaMusicasNormalizada(todas);
+  const permitidas = Array.isArray(rk.marca.musicas) ? rk.marca.musicas.map(String) : [];
+  const base = Array.isArray(todas) ? todas : [];
+  return permitidas
+    .map((file) => {
+      const m = base.find((x) => x && x.file === file);
+      return { file, label: (m && m.label) || labelMusica([], file) };
+    })
+    .filter((m) => m.file);
+}
+
 // Projeto ativo (lastRankingId). Limpa o storage se o projeto sumiu do backend.
 async function getActiveRanking() {
   const { lastRankingId } = await chrome.storage.local.get("lastRankingId");
@@ -172,21 +268,37 @@ function labelEsquema(valor) {
   return e ? e.label : "Colorido";
 }
 
-// ── Criação de projeto (mesmos padrões do painel: ordem decrescente, trilha 50_50) ──
+// ── Criação de projeto (mesmos padrões do painel: ordem decrescente,
+//    trilha 100% da marca/nossa = 100_musica; O alterna para baixa/sem) ──
+const TRILHA_MODO_PRESET = "100_musica";
 let criandoProjetoSw = false;
 
 async function criarProjeto(tipo, titulo) {
   const tipoNorm = tipo === "montagem" ? "montagem" : "ranking";
   const isVideo = tipoNorm === "montagem";
+  const marcaSel = await resolverMarcaParaCriacao();
+  if (!marcaSel.ok) throw new Error(marcaSel.erro);
   const musicas = await buscarMusicas();
-  const tituloFinal = (titulo || "").trim() || (isVideo ? "VÍDEO" : "RANKING");
+  // Ranking mantém o preset "RANKING"; vídeo fica sem título por padrão.
+  const tituloFinal = (titulo || "").trim() || (isVideo ? "" : "RANKING");
   const payload = {
     titulo_geral: tituloFinal,
     tipo: tipoNorm,
-    trilha_modo: "50_50"
+    trilha_modo: TRILHA_MODO_PRESET
   };
   if (!isVideo) payload.ordem = "decrescente";
-  if (musicas.length > 0) {
+  if (marcaSel.id) {
+    payload.marca_id = marcaSel.id;
+    // Marca selecionada: sorteia só entre as músicas do preset (vazia => nenhuma).
+    const permitidas = marcaSel.marca && Array.isArray(marcaSel.marca.musicas)
+      ? marcaSel.marca.musicas.map(String)
+      : [];
+    const disponiveis = permitidas.filter((f) => musicas.some((m) => m && m.file === f));
+    if (disponiveis.length > 0) {
+      payload.trilha_fundo = disponiveis[Math.floor(Math.random() * disponiveis.length)];
+    }
+  } else if (musicas.length > 0) {
+    // Sem marca: comportamento legado (sorteio na pasta music/ inteira).
     payload.trilha_fundo = musicas[Math.floor(Math.random() * musicas.length)].file;
   }
   const res = await fetch(`${API_URL}/api/ranking`, {
@@ -194,7 +306,14 @@ async function criarProjeto(tipo, titulo) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error(`POST /api/ranking HTTP ${res.status}`);
+  if (!res.ok) {
+    let detalhe = "";
+    try {
+      const j = await res.json();
+      detalhe = typeof j.detail === "string" ? j.detail : (j.detail ? JSON.stringify(j.detail) : "");
+    } catch (e) { /* ignore */ }
+    throw new Error(detalhe ? `${detalhe} (HTTP ${res.status})` : `POST /api/ranking HTTP ${res.status}`);
+  }
   const rk = await res.json();
   await chrome.storage.local.set({ lastRankingId: rk.id, lastCompanionType: tipoNorm });
   // Projeto novo: zera início/fim pendentes de qualquer projeto anterior.
@@ -347,14 +466,15 @@ function listaMusicasNormalizada(musicas) {
 }
 
 async function hudEstado() {
-  const musicas = await buscarMusicas();
+  const [musicas, marcaNova] = await Promise.all([buscarMusicas(), infoMarcaNova()]);
   const musicasLista = listaMusicasNormalizada(musicas);
   const a = await getActiveRanking();
-  if (!a.ok) return { ok: false, erro: a.erro, musicas: musicasLista };
+  if (!a.ok) return { ok: false, erro: a.erro, musicas: musicasLista, marcaNova };
   const rk = a.rk;
   return {
     ok: true,
     musicas: musicasLista,
+    marcaNova,
     project: {
       id: a.id,
       titulo_geral: rk.titulo_geral || "",
@@ -364,7 +484,8 @@ async function hudEstado() {
       esquema_label: labelEsquema(rk.esquema_cores || "colorido"),
       trilha_fundo: rk.trilha_fundo || "none",
       trilha_label: labelMusica(musicas, rk.trilha_fundo),
-      trilha_modo: rk.trilha_modo || "50_50",
+      trilha_modo: rk.trilha_modo || TRILHA_MODO_PRESET,
+      overlay: rk.overlay ? String(rk.overlay) : "",
       itens: (rk.itens || []).map((it) => ({
         posicao: it.posicao,
         titulo_item: it.titulo_item || ""
@@ -375,16 +496,19 @@ async function hudEstado() {
 
 async function hudListaMusicas() {
   const musicas = await buscarMusicas();
-  const lista = listaMusicasNormalizada(musicas);
   const a = await getActiveRanking();
-  if (!a.ok) return { ok: false, erro: a.erro, musicas: lista };
+  if (!a.ok) {
+    return { ok: false, erro: a.erro, musicas: listaMusicasNormalizada(musicas), marca_sem_musicas: false };
+  }
+  const permitidas = musicasDoProjeto(a.rk, musicas);
   return {
     ok: true,
     rid: a.id,
-    musicas: lista,
+    musicas: permitidas,
     trilha_fundo: a.rk.trilha_fundo || "none",
     trilha_label: labelMusica(musicas, a.rk.trilha_fundo),
-    trilha_modo: a.rk.trilha_modo || "50_50"
+    trilha_modo: a.rk.trilha_modo || TRILHA_MODO_PRESET,
+    marca_sem_musicas: !!(a.rk.marca && permitidas.length === 0)
   };
 }
 
@@ -435,13 +559,17 @@ async function hudDefinirMusica(file) {
   if (!a.ok) return { ok: false, erro: a.erro };
   const musicas = await buscarMusicas();
   const pedido = String(file || "none").trim() || "none";
-  if (pedido !== "none" && !musicas.some((m) => m.file === pedido)) {
-    return { ok: false, erro: "Música não encontrada: " + pedido };
+  const permitidas = musicasDoProjeto(a.rk, musicas);
+  if (pedido !== "none" && !permitidas.some((m) => m.file === pedido)) {
+    return {
+      ok: false,
+      erro: a.rk.marca ? "Música não permitida para a marca deste projeto: " + pedido : "Música não encontrada: " + pedido
+    };
   }
   const patch = { trilha_fundo: pedido };
   const modoAtual = a.rk.trilha_modo || "";
   if (!modoAtual || modoAtual === "ducking") {
-    patch.trilha_modo = "50_50";
+    patch.trilha_modo = TRILHA_MODO_PRESET;
   }
   const p = await fetch(`${API_URL}/api/ranking/${a.id}`, {
     method: "PATCH",
@@ -450,7 +578,7 @@ async function hudDefinirMusica(file) {
   });
   if (!p.ok) throw new Error(`PATCH música HTTP ${p.status}`);
   const label = labelMusica(musicas, pedido);
-  const modoFinal = patch.trilha_modo || a.rk.trilha_modo || "50_50";
+  const modoFinal = patch.trilha_modo || a.rk.trilha_modo || TRILHA_MODO_PRESET;
   avisarPainel({
     type: "COMPANION_FIELD_CHANGED",
     rid: a.id,
@@ -460,6 +588,105 @@ async function hudDefinirMusica(file) {
   });
   notificarAbas({ type: "HUD_REFRESH" });
   return { ok: true, trilha_fundo: pedido, trilha_modo: modoFinal, label };
+}
+
+// Alterna o overlay em ciclo: Nenhum -> Overlay 1 -> Overlay 2 ... -> Nenhum.
+async function ciclarOverlay() {
+  const a = await getActiveRanking();
+  if (!a.ok) return { ok: false, erro: a.erro };
+  let overlays = [];
+  try {
+    const r = await fetch(`${API_URL}/api/overlays`);
+    if (r.ok) overlays = await r.json();
+  } catch (e) { /* ignore */ }
+  const ids = (overlays || [])
+    .filter((o) => o && o.id && o.exists !== false)
+    .map((o) => String(o.id));
+  let permitidos = ids;
+  if (a.rk.marca) {
+    // Snapshot da marca: alterna só entre Sem overlay e as alternativas do
+    // snapshot (nunca usa a marca futura nem o catálogo inteiro).
+    const alternativas = Array.isArray(a.rk.marca.overlays) ? a.rk.marca.overlays.map(String) : [];
+    permitidos = ids.length
+      ? alternativas.filter((id) => ids.includes(id))
+      : alternativas;
+  }
+  const opcoes = ["", ...permitidos];
+  const atual = a.rk.overlay ? String(a.rk.overlay) : "";
+  let idx = opcoes.indexOf(atual);
+  if (idx < 0) idx = 0;
+  const next = opcoes[(idx + 1) % opcoes.length];
+  if (next === atual) {
+    return { ok: true, overlay: next, label: next ? "Overlay " + next : "Nenhum", sem_alternativas: true };
+  }
+  const p = await fetch(`${API_URL}/api/ranking/${a.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ overlay: next || "" })
+  });
+  if (!p.ok) throw new Error(`PATCH overlay HTTP ${p.status}`);
+  const label = next ? "Overlay " + next : "Nenhum";
+  avisarPainel({ type: "COMPANION_FIELD_CHANGED", rid: a.id, field: "overlay", value: next });
+  notificarAbas({ type: "HUD_REFRESH" });
+  return { ok: true, overlay: next, label };
+}
+
+// Alterna o modo da musica em ciclo: 100% (sem audio original) -> baixa (50_50) -> sem musica.
+async function ciclarModoMusica() {
+  const a = await getActiveRanking();
+  if (!a.ok) return { ok: false, erro: a.erro };
+  const musicas = await buscarMusicas();
+  const permitidas = musicasDoProjeto(a.rk, musicas);
+  const atualFundo = a.rk.trilha_fundo || "none";
+  const atualModo = a.rk.trilha_modo || TRILHA_MODO_PRESET;
+  const patch = {};
+  let label = "";
+  let modoLabel = "";
+  if (!atualFundo || atualFundo === "none") {
+    if (!permitidas.length) {
+      return {
+        ok: false,
+        erro: a.rk.marca && !(Array.isArray(a.rk.marca.musicas) && a.rk.marca.musicas.length)
+          ? "Esta marca não tem músicas vinculadas"
+          : "Nenhuma musica disponivel"
+      };
+    }
+    const m = permitidas[Math.floor(Math.random() * permitidas.length)];
+    patch.trilha_fundo = m.file;
+    patch.trilha_modo = TRILHA_MODO_PRESET;
+    label = m.label || labelMusica([], m.file);
+    modoLabel = "100%";
+  } else if (atualModo === "100_musica") {
+    patch.trilha_modo = "50_50";
+    label = labelMusica(musicas, atualFundo);
+    modoLabel = "baixa";
+  } else {
+    patch.trilha_fundo = "none";
+    patch.trilha_modo = "50_50";
+    label = "Sem musica";
+    modoLabel = "sem";
+  }
+  const p = await fetch(`${API_URL}/api/ranking/${a.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch)
+  });
+  if (!p.ok) throw new Error(`PATCH modo musica HTTP ${p.status}`);
+  avisarPainel({
+    type: "COMPANION_FIELD_CHANGED",
+    rid: a.id,
+    field: "trilha_fundo",
+    value: patch.trilha_fundo !== undefined ? patch.trilha_fundo : atualFundo,
+    trilha_modo: patch.trilha_modo
+  });
+  notificarAbas({ type: "HUD_REFRESH" });
+  return {
+    ok: true,
+    trilha_fundo: patch.trilha_fundo !== undefined ? patch.trilha_fundo : atualFundo,
+    trilha_modo: patch.trilha_modo,
+    label,
+    modo_label: modoLabel
+  };
 }
 
 async function hudDefinirTitulo(titulo) {
@@ -640,6 +867,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((r) => sendResponse(r))
       .catch((e) => {
         console.error("MoviePy SW: falha ao trocar música:", e);
+        sendResponse({ ok: false, erro: String(e) });
+      });
+    return true;
+  }
+
+  if (message.type === "HUD_CYCLE_MARCA" || message.type === "SHORTCUT_CYCLE_MARCA") {
+    ciclarMarcaNova()
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ ok: false, erro: String(e) }));
+    return true;
+  }
+
+  if (message.type === "HUD_CYCLE_OVERLAY") {
+    ciclarOverlay()
+      .then((r) => sendResponse(r))
+      .catch((e) => {
+        console.error("MoviePy SW: falha ao trocar overlay:", e);
+        sendResponse({ ok: false, erro: String(e) });
+      });
+    return true;
+  }
+
+  if (message.type === "HUD_CYCLE_MUSIC_MODE") {
+    ciclarModoMusica()
+      .then((r) => sendResponse(r))
+      .catch((e) => {
+        console.error("MoviePy SW: falha ao alternar modo da musica:", e);
         sendResponse({ ok: false, erro: String(e) });
       });
     return true;

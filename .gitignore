@@ -15,6 +15,8 @@ cookies.txt
 token.json
 token.pickle
 pastas.json
+backend/marcas.json
+backend/.marcas_*.tmp
 backend/estado.json
 backend/.estado_*.tmp
 

@@ -27,6 +27,7 @@ Documentação vigente: este índice, os READMEs de domínio e o
 | Rotas HTTP e eventos WebSocket | [backend/README.md](../backend/README.md#rotas-http) |
 | Interface: abas Fila e Visual (fila unificada, configuração visual e preview 9:16) | [frontend/README.md](../frontend/README.md) |
 | Overlays, fontes, músicas e SFX | [assets/README.md](../assets/README.md) |
+| Presets por marca, locução final e pasta local de clipes | [frontend/README.md](../frontend/README.md), [backend/README.md](../backend/README.md) e [extensão MoviePy Ranking/Vídeo](../MoviePy-Ranking-Video/README.md) |
 | Captura de cortes no YouTube e montagem sem limite / sem ranking | [montage_companion_live/README.md](../montage_companion_live/README.md) |
 | Curadoria de ranking pela extensão | [ranking_companion_live/README.md](../ranking_companion_live/README.md) |
 

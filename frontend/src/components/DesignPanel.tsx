@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import {
   AlertCircle, ArrowUpDown, Captions, Check, CheckCircle2, Droplet, Film,
-  Layers, Loader2, RefreshCw, SlidersHorizontal, Smartphone,
+  Layers, Loader2, Music, RefreshCw, SlidersHorizontal, Smartphone,
   Trophy, Type,
 } from 'lucide-react'
-import { api, type OverlayInfo, type Ranking, type RankingItem, type VideoItem } from '../api'
+import {
+  api, type Marca, type MusicItem, type OverlayInfo, type Ranking, type RankingItem,
+  type SfxItem, type VideoItem,
+} from '../api'
+import {
+  draftFromMarca, draftIsDirty, draftToPayload, MARCA_DRAFT_VAZIA, pastaLabel,
+  trilhaLabel, type MarcaDraft,
+} from '../marcas'
+import { MarcaBar, MarcaEditor } from './MarcaPanel'
 
 interface Props {
   onToast?: (msg: string, color?: 'green' | 'red' | 'yellow') => void
@@ -103,14 +111,6 @@ function extractYouTubeId(url: string): string | null {
   return m ? m[1] : null
 }
 
-/** Nome amigável da trilha (remove pasta e extensão). */
-function trilhaLabel(file: string | null | undefined): string {
-  const raw = (file ?? '').trim()
-  if (!raw) return ''
-  const base = raw.split(/[\\/]/).pop() ?? raw
-  return base.replace(/\.[^.]+$/, '')
-}
-
 function esquemaLabel(key: string): string {
   return ESQUEMA_CORES.find(e => e.key === key)?.label ?? ESQUEMA_CORES[0].label
 }
@@ -147,6 +147,8 @@ interface DesignValues {
   esquema_cores:  string
   /** Só projetos ranking/montagem têm o interruptor de legenda; vídeo usa null. */
   legenda_ativa:  boolean | null
+  /** Trilha de fundo atual do projeto (arquivo ou null = sem música); só ranking/montagem. */
+  trilha_fundo:   string | null
 }
 
 // Todos os campos usados aqui já existem no Pick de api.updateVideo (sem cast).
@@ -164,6 +166,7 @@ const DEFAULT_DESIGN: DesignValues = {
   layout_modo:    'horizontal',
   esquema_cores:  ESQUEMA_CORES_DEFAULT,
   legenda_ativa:  null,
+  trilha_fundo:   null,
 }
 
 function designFromVideo(v: VideoItem): DesignValues {
@@ -179,6 +182,7 @@ function designFromVideo(v: VideoItem): DesignValues {
     layout_modo:    'horizontal',
     esquema_cores:  ESQUEMA_CORES_DEFAULT,
     legenda_ativa:  null,
+    trilha_fundo:   null,
   }
 }
 
@@ -195,6 +199,7 @@ function designFromRanking(r: Ranking): DesignValues {
     layout_modo:    r.layout_modo ?? LAYOUT_MODO_DEFAULT,
     esquema_cores:  r.esquema_cores ?? ESQUEMA_CORES_DEFAULT,
     legenda_ativa:  r.legenda?.ativa ?? false,
+    trilha_fundo:   trilhaLabel(r.trilha_fundo) ? (r.trilha_fundo ?? null) : null,
   }
 }
 
@@ -412,6 +417,26 @@ function clearStoredTarget(): void {
   }
 }
 
+// ── Persistência da marca selecionada na barra de Marcas ─────────────────────
+
+const MARCA_SELECTED_KEY = 'moviepy.visual.marca.v1'
+
+function readStoredMarca(): string {
+  try {
+    return window.localStorage.getItem(MARCA_SELECTED_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeStoredMarca(id: string): void {
+  try {
+    window.localStorage.setItem(MARCA_SELECTED_KEY, id)
+  } catch {
+    /* armazenamento indisponível: segue sem persistir */
+  }
+}
+
 // ── Componente ────────────────────────────────────────────────────────────────
 
 export default function DesignPanel({ onToast, active = true }: Props) {
@@ -427,6 +452,20 @@ export default function DesignPanel({ onToast, active = true }: Props) {
   const [design,          setDesign]          = useState<DesignValues>(DEFAULT_DESIGN)
   const [mediaErrorSrc,   setMediaErrorSrc]   = useState<string | null>(null)
   const [frameDims,       setFrameDims]       = useState<{ src: string; w: number; h: number } | null>(null)
+
+  // ── Marcas (presets para novos projetos) — estado separado do projeto em "Aplicar em" ──
+  const [marcas,          setMarcas]          = useState<Marca[]>([])
+  const [marcasLoading,   setMarcasLoading]   = useState(false)
+  const [marcasLoadError, setMarcasLoadError] = useState<string | null>(null)
+  const [musicCatalog,    setMusicCatalog]    = useState<MusicItem[]>([])
+  const [sfxCatalog,      setSfxCatalog]      = useState<SfxItem[]>([])
+  const [marcaSelId,      setMarcaSelId]      = useState('')
+  const [marcaEditing,    setMarcaEditing]    = useState(false)
+  const [marcaEditingId,  setMarcaEditingId]  = useState<string | null>(null)
+  const [marcaDraft,      setMarcaDraft]      = useState<MarcaDraft | null>(null)
+  const [marcaBusy,       setMarcaBusy]       = useState(false)
+  const [marcaError,      setMarcaError]      = useState<string | null>(null)
+  const marcaEditingIdRef = useRef<string | null>(null)
 
   // Guarda o alvo ativo para descartar respostas atrasadas de um alvo já trocado.
   const activeTargetKeyRef = useRef(targetKey)
@@ -448,8 +487,44 @@ export default function DesignPanel({ onToast, active = true }: Props) {
   const lastRawListsSigRef = useRef('')
   const knownProjectIdsRef = useRef<Set<string> | null>(null)
 
+  // Marcas, catálogo de trilhas e lista de locuções locais (GET /api/marcas, /api/music, /api/sfx).
+  const loadMarcas = useCallback(async () => {
+    setMarcasLoading(true)
+    try {
+      const [ms, mus, sfx] = await Promise.all([
+        api.listMarcas(),
+        api.listMusic().catch(() => [] as MusicItem[]),
+        api.listSfx().catch(() => [] as SfxItem[]),
+      ])
+      setMarcas(ms)
+      setMusicCatalog(mus)
+      setSfxCatalog(sfx)
+      setMarcasLoadError(null)
+      // Marca em edição sumiu da lista atualizada: fecha o editor em vez de apontar para algo morto.
+      const editId = marcaEditingIdRef.current
+      if (editId && !ms.some(m => m.id === editId)) {
+        setMarcaEditing(false)
+        setMarcaEditingId(null)
+        setMarcaDraft(null)
+        setMarcaError(null)
+      }
+      const stored = readStoredMarca()
+      setMarcaSelId(prev => {
+        const wanted = prev || stored
+        if (wanted && ms.some(m => m.id === wanted)) return wanted
+        const first = ms.find(m => m.ativo) ?? ms[0]
+        return first?.id ?? ''
+      })
+    } catch (e) {
+      setMarcasLoadError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setMarcasLoading(false)
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
     setLoading(true)
+    void loadMarcas()
     try {
       const [vs, rks, mgs, ovs] = await Promise.all([
         api.getVideos().catch(() => [] as VideoItem[]),
@@ -483,9 +558,18 @@ export default function DesignPanel({ onToast, active = true }: Props) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadMarcas])
 
   useEffect(() => { refresh() }, [refresh])
+
+  // Guarda a marca escolhida na barra; o restante do estado de marcas não é tocado pelo polling.
+  useEffect(() => {
+    if (marcaSelId) writeStoredMarca(marcaSelId)
+  }, [marcaSelId])
+
+  useEffect(() => {
+    marcaEditingIdRef.current = marcaEditingId
+  }, [marcaEditingId])
 
   const targets = useMemo<TargetOption[]>(() => [
     ...videos.map((v, idx): TargetOption => ({
@@ -536,6 +620,142 @@ export default function DesignPanel({ onToast, active = true }: Props) {
       writeStoredTarget({ kind: t.group === 'Montagens' ? 'montagem' : 'ranking', id: t.id })
     }
   }, [targets])
+
+  // ── Marcas: valores derivados e ações (CRUD explícito, sem autosave cruzado) ──
+  const marcaEditando = marcaEditingId ? marcas.find(m => m.id === marcaEditingId) ?? null : null
+  const marcaModo = marcaEditing && marcaDraft !== null
+  const marcaDirty = marcaModo && marcaDraft ? draftIsDirty(marcaDraft, marcaEditando) : false
+  const marcaSelectValue = marcaModo && marcaEditingId === null ? '__new__' : marcaSelId
+
+  const confirmDiscardMarca = useCallback((): boolean => {
+    if (!marcaModo || !marcaDraft) return true
+    if (!draftIsDirty(marcaDraft, marcaEditando)) return true
+    return window.confirm('Descartar as alterações não salvas do preset desta marca?')
+  }, [marcaDraft, marcaEditando, marcaModo])
+
+  const handleMarcaSelect = useCallback((id: string) => {
+    if (id === '__new__') return
+    if (marcaEditing && !confirmDiscardMarca()) return
+    setMarcaSelId(id)
+    setMarcaError(null)
+    if (!marcaEditing) return
+    const m = marcas.find(x => x.id === id) ?? null
+    if (m) {
+      setMarcaEditingId(m.id)
+      setMarcaDraft(draftFromMarca(m))
+    } else {
+      setMarcaEditing(false)
+      setMarcaEditingId(null)
+      setMarcaDraft(null)
+    }
+  }, [confirmDiscardMarca, marcaEditing, marcas])
+
+  const handleNovaMarca = useCallback(() => {
+    if (marcaEditing && !confirmDiscardMarca()) return
+    setMarcaEditing(true)
+    setMarcaEditingId(null)
+    setMarcaDraft({ ...MARCA_DRAFT_VAZIA, overlays: [], musicas: [] })
+    setMarcaError(null)
+  }, [confirmDiscardMarca, marcaEditing])
+
+  const handleToggleEditMarca = useCallback(() => {
+    if (marcaEditing) {
+      if (!confirmDiscardMarca()) return
+      setMarcaEditing(false)
+      setMarcaEditingId(null)
+      setMarcaDraft(null)
+      setMarcaError(null)
+      return
+    }
+    const m = marcas.find(x => x.id === marcaSelId) ?? marcas.find(x => x.ativo) ?? marcas[0] ?? null
+    if (!m) return
+    setMarcaSelId(m.id)
+    setMarcaEditing(true)
+    setMarcaEditingId(m.id)
+    setMarcaDraft(draftFromMarca(m))
+    setMarcaError(null)
+  }, [confirmDiscardMarca, marcaEditing, marcaSelId, marcas])
+
+  const handlePatchMarcaDraft = useCallback((patch: Partial<MarcaDraft>) => {
+    setMarcaDraft(d => d ? { ...d, ...patch } : d)
+    setMarcaError(null)
+  }, [])
+
+  const handleDiscardMarca = useCallback(() => {
+    if (!marcaDraft) return
+    setMarcaDraft(
+      marcaEditando
+        ? draftFromMarca(marcaEditando)
+        : { ...MARCA_DRAFT_VAZIA, overlays: [], musicas: [] },
+    )
+    setMarcaError(null)
+  }, [marcaDraft, marcaEditando])
+
+  const handleSaveMarca = useCallback(async () => {
+    if (!marcaDraft || marcaBusy) return
+    if (!marcaDraft.nome.trim()) {
+      setMarcaError('Informe o nome da marca.')
+      return
+    }
+    const criando = marcaEditingId === null
+    setMarcaBusy(true)
+    setMarcaError(null)
+    try {
+      const payload = draftToPayload(marcaDraft)
+      const saved = marcaEditingId
+        ? await api.updateMarca(marcaEditingId, payload)
+        : await api.createMarca(payload)
+      setMarcas(list => {
+        const idx = list.findIndex(m => m.id === saved.id)
+        if (idx >= 0) {
+          const next = [...list]
+          next[idx] = saved
+          return next
+        }
+        return [...list, saved]
+      })
+      setMarcaSelId(saved.id)
+      setMarcaEditing(true)
+      setMarcaEditingId(saved.id)
+      setMarcaDraft(draftFromMarca(saved))
+      onToast?.(criando ? 'Marca criada' : 'Preset da marca salvo', 'green')
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e)
+      setMarcaError(detail)
+      onToast?.('Não foi possível salvar a marca', 'red')
+    } finally {
+      setMarcaBusy(false)
+    }
+  }, [marcaBusy, marcaDraft, marcaEditingId, onToast])
+
+  const handleToggleAtivoMarca = useCallback(async () => {
+    const alvo = marcaEditando
+    if (!alvo || marcaBusy) return
+    if (alvo.ativo) {
+      const extra = marcaDirty ? ' As alterações não salvas do preset serão descartadas.' : ''
+      if (!window.confirm(`Desativar a marca "${alvo.nome}"?${extra} Ela deixa de ser oferecida para novos projetos; arquivos e clipes existentes são preservados.`)) return
+    }
+    setMarcaBusy(true)
+    setMarcaError(null)
+    try {
+      const saved = await api.updateMarca(
+        alvo.id,
+        draftToPayload({ ...draftFromMarca(alvo), ativo: !alvo.ativo }),
+      )
+      setMarcas(list => list.map(m => m.id === saved.id ? saved : m))
+      if (marcaEditingId === saved.id) setMarcaDraft(draftFromMarca(saved))
+      onToast?.(
+        saved.ativo ? 'Marca reativada' : 'Marca desativada — arquivos e clipes preservados',
+        saved.ativo ? 'green' : 'yellow',
+      )
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : String(e)
+      setMarcaError(detail)
+      onToast?.('Não foi possível alterar o estado da marca', 'red')
+    } finally {
+      setMarcaBusy(false)
+    }
+  }, [marcaBusy, marcaDirty, marcaEditando, marcaEditingId, onToast])
 
   // Carrega os valores atuais do alvo: vídeo vem da lista; ranking busca o detalhe.
   useEffect(() => {
@@ -638,6 +858,8 @@ export default function DesignPanel({ onToast, active = true }: Props) {
         if (patch.titulo_borda !== undefined) rp.titulo_borda = patch.titulo_borda
         if (patch.layout_modo !== undefined) rp.layout_modo = patch.layout_modo
         if (patch.esquema_cores !== undefined) rp.esquema_cores = patch.esquema_cores
+        // 'none' limpa a trilha: o backend ignora null no PATCH.
+        if (patch.trilha_fundo !== undefined) rp.trilha_fundo = patch.trilha_fundo ?? 'none'
 
         setRankingDetail(r => r ? { ...r, ...rp } : r)
         const sync = (list: Ranking[]) => list.map(r => r.id === id ? { ...r, ...rp } : r)
@@ -837,27 +1059,34 @@ export default function DesignPanel({ onToast, active = true }: Props) {
   }, [active, pollDetail, pollLists])
 
   // ── Valores derivados para preview e chips ──────────────────────────────────
-  const overlaySel  = overlays.find(o => o.id === design.overlay) ?? null
-  const fontInfo    = FONTES.find(f => f.label === design.font) ?? FONTES[0]
-  const estiloInfo  = ESTILOS_LEGENDA.find(e => e.key === design.estilo_legenda) ?? ESTILOS_LEGENDA[0]
-  const corInfo     = CORES.find(c => c.key === design.cor_titulo) ?? CORES[0]
-  const filtroInfo  = FILTROS.find(f => f.key === design.filtro) ?? FILTROS[0]
-  const esquemaInfo = ESQUEMA_CORES.find(e => e.key === design.esquema_cores) ?? ESQUEMA_CORES[0]
+  // No modo marca, o preview usa a composição do preset (fonte/overlay) sobre os
+  // valores padrão — sem ler o projeto selecionado em "Aplicar em".
+  const previewDesign = marcaModo && marcaDraft
+    ? { ...DEFAULT_DESIGN, font: marcaDraft.fonte, overlay: marcaDraft.overlay }
+    : design
+  const previewRankingLike = marcaModo || isRanking
+
+  const overlaySel  = overlays.find(o => o.id === previewDesign.overlay) ?? null
+  const fontInfo    = FONTES.find(f => f.label === previewDesign.font) ?? FONTES[0]
+  const estiloInfo  = ESTILOS_LEGENDA.find(e => e.key === previewDesign.estilo_legenda) ?? ESTILOS_LEGENDA[0]
+  const corInfo     = CORES.find(c => c.key === previewDesign.cor_titulo) ?? CORES[0]
+  const filtroInfo  = FILTROS.find(f => f.key === previewDesign.filtro) ?? FILTROS[0]
+  const esquemaInfo = ESQUEMA_CORES.find(e => e.key === previewDesign.esquema_cores) ?? ESQUEMA_CORES[0]
 
   const corHex      = corInfo.hex
-  const strokeColor = design.cor_titulo === 'Preto' ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.9)'
-  const titleShadow = design.titulo_borda
+  const strokeColor = previewDesign.cor_titulo === 'Preto' ? 'rgba(255,255,255,0.9)' : 'rgba(0,0,0,0.9)'
+  const titleShadow = previewDesign.titulo_borda
     ? `0 2px 4px ${strokeColor}, 0 0 2px ${strokeColor}, -1px -1px 0 ${strokeColor}, 1px 1px 0 ${strokeColor}`
     : 'none'
 
-  const titleTopPct    = (design.title_y / 1920) * 100
-  const titleFontCqw   = isRanking ? RANKING_TITLE_FONT_CQW : VIDEO_TITLE_FONT_CQW
-  const titleWidthPct  = isRanking ? 96 : 85
+  const titleTopPct    = (previewDesign.title_y / 1920) * 100
+  const titleFontCqw   = previewRankingLike ? RANKING_TITLE_FONT_CQW : VIDEO_TITLE_FONT_CQW
+  const titleWidthPct  = previewRankingLike ? 96 : 85
   const titleLeftPct   = (100 - titleWidthPct) / 2
-  const filterCss      = isRanking ? 'none' : filtroInfo.css
-  const legendaDesligada = isRanking && design.legenda_ativa === false
+  const filterCss      = previewRankingLike ? 'none' : filtroInfo.css
+  const legendaDesligada = !marcaModo && isRanking && previewDesign.legenda_ativa === false
   // Ordem exibida na lista lateral do preview (mesma regra do backend/extensão).
-  const itensPreviewOrdenados = rankingDetail
+  const itensPreviewOrdenados = rankingDetail && !marcaModo
     ? [...rankingDetail.itens].sort((a, b) =>
         rankingDetail.ordem === 'crescente' ? a.posicao - b.posicao : b.posicao - a.posicao)
     : []
@@ -869,7 +1098,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
 
   let frameLink = ''
   let frameTime = 0
-  if (isRanking) {
+  if (!marcaModo && isRanking) {
     if (rankingDetail) {
       // Prefere o item de maior posição que tenha link (último criado).
       let chosen: RankingItem | null = null
@@ -882,7 +1111,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
         frameTime = chosen.trim_inicio_s ?? 0
       }
     }
-  } else if (selectedVideo?.url?.trim()) {
+  } else if (!marcaModo && selectedVideo?.url?.trim()) {
     frameLink = selectedVideo.url.trim()
     frameTime = selectedVideo.trim_inicio_s ?? 0
   }
@@ -893,14 +1122,45 @@ export default function DesignPanel({ onToast, active = true }: Props) {
   const thumbSrc = ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : ''
   const thumbFailed = thumbSrc !== '' && mediaErrorSrc === thumbSrc
   const mediaSrc = frameSrc && !frameFailed ? frameSrc : (thumbSrc && !thumbFailed ? thumbSrc : '')
-  const horizontalLayout = isRanking && design.layout_modo !== 'shorts'
+  const horizontalLayout = marcaModo ? true : (isRanking && previewDesign.layout_modo !== 'shorts')
   const dimsForMedia = frameDims && frameDims.src === mediaSrc ? frameDims : null
   const mediaLandscape = dimsForMedia ? dimsForMedia.w >= dimsForMedia.h : true
-  const previewTitleRaw = isRanking
-    ? (rankingDetail?.titulo_geral?.trim() ?? '')
-    : (selectedVideo?.title?.trim() ?? '')
+  const previewTitleRaw = marcaModo
+    ? ''
+    : isRanking
+      ? (rankingDetail?.titulo_geral?.trim() ?? '')
+      : (selectedVideo?.title?.trim() ?? '')
   const previewTitle = previewTitleRaw || 'TÍTULO DO VÍDEO'
-  const musicLabel = isRanking ? trilhaLabel(rankingDetail?.trilha_fundo) : ''
+  const musicLabel = !marcaModo && isRanking ? trilhaLabel(rankingDetail?.trilha_fundo) : ''
+
+  // Projeto selecionado marcado com marca: trilha limitada ao snapshot (Sem música sempre).
+  const projectMarca = !marcaModo && isRanking ? (rankingDetail?.marca ?? null) : null
+  const projectOverlays = projectMarca ? overlays.filter(ov => projectMarca.overlays.includes(ov.id)) : overlays
+  const projectTrilhaAtual = rankingDetail?.trilha_fundo && rankingDetail.trilha_fundo !== 'none'
+    ? rankingDetail.trilha_fundo
+    : ''
+  const projectMarcaMusicas = projectMarca?.musicas ?? []
+  const projectTrilhaPermitida = projectTrilhaAtual === ''
+    || projectMarcaMusicas.includes(projectTrilhaAtual)
+  const projectMarcaMusicaOpts = projectMarcaMusicas.map(file => ({
+    file,
+    label: musicCatalog.find(m => m.file === file)?.label || trilhaLabel(file) || file,
+  }))
+
+  // Resumo do preset exibido no preview (modo marca).
+  const marcaPreviewBase = marcaDraft ?? MARCA_DRAFT_VAZIA
+  const marcaPreviewTrilhas = marcaPreviewBase.musicas.map(file => (
+    musicCatalog.find(m => m.file === file)?.label || trilhaLabel(file) || file
+  ))
+  const marcaPreviewLocucao = marcaPreviewBase.locucao_final
+    ? (sfxCatalog.find(s => s.file === marcaPreviewBase.locucao_final)?.label
+       || trilhaLabel(marcaPreviewBase.locucao_final)
+       || marcaPreviewBase.locucao_final)
+    : ''
+  const marcaPreviewAlternativos = marcaPreviewBase.overlays.filter(id => id !== marcaPreviewBase.overlay)
+  const tituloVisivelPreview = marcaModo
+    ? marcaPreviewBase.mostrar_titulo
+    : (projectMarca ? projectMarca.mostrar_titulo !== false : true)
 
   const handleMediaError = (src: string) => () => setMediaErrorSrc(src)
   const handleMediaLoad = (e: SyntheticEvent<HTMLImageElement>, src: string) => {
@@ -965,7 +1225,12 @@ export default function DesignPanel({ onToast, active = true }: Props) {
           )}
 
           <div className="ml-auto min-w-0">
-            {hasTarget ? (
+            {marcaModo ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-warn">
+                <AlertCircle size={14} className="shrink-0" />
+                <span className="truncate">Aplicar em preservado — o preset não altera este projeto</span>
+              </span>
+            ) : hasTarget ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
                 <CheckCircle2 size={13} className="text-success shrink-0" />
                 <span className="truncate">As escolhas são salvas na hora no alvo selecionado</span>
@@ -979,7 +1244,41 @@ export default function DesignPanel({ onToast, active = true }: Props) {
           </div>
         </div>
 
-        {/* Galerias com scroll interno */}
+        {/* Barra de marcas: seleção + entrada do modo de configuração do preset */}
+        <MarcaBar
+          marcas={marcas}
+          value={marcaSelectValue}
+          editing={marcaModo}
+          isNew={marcaEditing && marcaEditingId === null}
+          loading={marcasLoading}
+          busy={marcaBusy}
+          error={marcasLoadError}
+          onSelect={handleMarcaSelect}
+          onNew={handleNovaMarca}
+          onToggleEdit={handleToggleEditMarca}
+          onRefresh={() => { void loadMarcas() }}
+        />
+
+        {marcaModo && marcaDraft ? (
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2.5">
+            <MarcaEditor
+              draft={marcaDraft}
+              original={marcaEditando}
+              dirty={marcaDirty}
+              busy={marcaBusy}
+              error={marcaError}
+              overlays={overlays}
+              fontes={FONTES}
+              musicas={musicCatalog}
+              sfx={sfxCatalog}
+              onPatch={handlePatchMarcaDraft}
+              onSave={() => { void handleSaveMarca() }}
+              onDiscard={handleDiscardMarca}
+              onToggleAtivo={() => { void handleToggleAtivoMarca() }}
+            />
+          </div>
+        ) : (
+        /* Galerias com scroll interno */
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-2.5">
 
           {/* Estilos de legenda */}
@@ -1251,13 +1550,13 @@ export default function DesignPanel({ onToast, active = true }: Props) {
             title="Máscaras e overlays"
             hint="A máscara fica por cima do vídeo, abaixo do título e da legenda"
           >
-            {overlays.length === 0 ? (
+            {projectOverlays.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-3 py-5 text-center text-[11px] text-muted">
-                Nenhum overlay encontrado na pasta de máscaras.
+                {projectMarca ? 'Nenhum overlay disponível no preset deste projeto.' : 'Nenhum overlay encontrado na pasta de máscaras.'}
               </div>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                {overlays.map(ov => {
+                {projectOverlays.map(ov => {
                   const ativo = design.overlay === ov.id
                   return (
                     <button
@@ -1293,6 +1592,51 @@ export default function DesignPanel({ onToast, active = true }: Props) {
               </div>
             )}
           </Section>
+
+          {/* Trilha do projeto marcado com marca: opções limitadas ao snapshot */}
+          {projectMarca && (
+            <Section
+              icon={<Music size={13} className="text-accent" />}
+              title="Trilha do projeto"
+              hint={`Limitada ao preset da marca ${projectMarca.nome}`}
+            >
+              <div className="space-y-2">
+                <label htmlFor="design-project-trilha" className="text-[11px] font-semibold text-white/90 block">
+                  Trilha de fundo
+                </label>
+                <select
+                  id="design-project-trilha"
+                  value={projectTrilhaPermitida ? projectTrilhaAtual : '__invalida'}
+                  onChange={e => {
+                    if (e.target.value === '__invalida') return
+                    const file = e.target.value || null
+                    applyPatch(
+                      { trilha_fundo: file },
+                      file ? `Trilha: ${trilhaLabel(file)}` : 'Sem música',
+                    )
+                  }}
+                  className="w-full max-w-[420px] h-8 bg-card2 border border-border rounded-lg px-2.5 text-xs text-white outline-none focus:border-accent transition-colors cursor-pointer"
+                >
+                  {!projectTrilhaPermitida && (
+                    <option value="__invalida" disabled>Trilha atual fora do preset</option>
+                  )}
+                  <option value="">Sem música</option>
+                  {projectMarcaMusicaOpts.map(opt => (
+                    <option key={opt.file} value={opt.file}>{opt.label}</option>
+                  ))}
+                </select>
+                {!projectTrilhaPermitida && (
+                  <p className="inline-flex items-start gap-1.5 text-[10.5px] text-warn leading-snug">
+                    <AlertCircle size={12} className="shrink-0 mt-[1px]" />
+                    <span>A trilha atual não faz parte do preset da marca. Escolha Sem música ou uma das trilhas permitidas.</span>
+                  </p>
+                )}
+                <p className="text-[10px] text-muted leading-snug">
+                  Este projeto foi criado com a marca {projectMarca.nome}; a trilha só pode ser Sem música ou uma das trilhas do preset. Projetos sem marca mantêm a seleção livre.
+                </p>
+              </div>
+            </Section>
+          )}
 
           {/* Filtros do vídeo */}
           {kind === 'video' && (
@@ -1332,6 +1676,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
             </Section>
           )}
         </div>
+        )}
       </div>
 
       {/* ── Coluna direita: preview ao vivo ─────────────────────────────────── */}
@@ -1342,7 +1687,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
             <h2 className="section-title">
               <span className="section-bar" />
               <Smartphone size={13} className="text-accent" />
-              Preview ao vivo
+              {marcaModo ? 'Preview do preset' : 'Preview ao vivo'}
             </h2>
             <span className="text-[9px] font-bold uppercase tracking-[0.16em] px-1.5 py-0.5 rounded border border-border bg-card2 text-muted">
               9:16
@@ -1422,7 +1767,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
 
               {/* Lista de itens do ranking (mesmo visual do preview do Ranking):
                   número colorido pelo esquema escolhido, título branco. */}
-              {isRanking && rankingDetail && itensPreviewOrdenados.length > 0 && (rankingDetail.tipo ?? 'ranking') === 'ranking' && (
+              {!marcaModo && isRanking && rankingDetail && itensPreviewOrdenados.length > 0 && (rankingDetail.tipo ?? 'ranking') === 'ranking' && (
                 <div
                   className="absolute left-[3.7%] w-[80%] flex flex-col pointer-events-none"
                   style={{ top: `${design.itens_y / 19.2}%`, gap: '2.6cqw' }}
@@ -1452,33 +1797,35 @@ export default function DesignPanel({ onToast, active = true }: Props) {
               )}
 
               {/* Título na posição, fonte e cor escolhidas */}
-              <div
-                className="absolute text-center"
-                style={{
-                  top:   `${titleTopPct}%`,
-                  left:  `${titleLeftPct}%`,
-                  width: `${titleWidthPct}%`,
-                }}
-              >
-                <p
-                  className="font-bold leading-tight whitespace-pre-line"
+              {tituloVisivelPreview && (
+                <div
+                  className="absolute text-center"
                   style={{
-                    color: corHex,
-                    fontFamily: `'${fontInfo.family}', sans-serif`,
-                    fontSize: `${titleFontCqw}cqw`,
-                    textShadow: titleShadow,
+                    top:   `${titleTopPct}%`,
+                    left:  `${titleLeftPct}%`,
+                    width: `${titleWidthPct}%`,
                   }}
                 >
-                  {previewTitle}
-                </p>
-              </div>
+                  <p
+                    className="font-bold leading-tight whitespace-pre-line"
+                    style={{
+                      color: corHex,
+                      fontFamily: `'${fontInfo.family}', sans-serif`,
+                      fontSize: `${titleFontCqw}cqw`,
+                      textShadow: titleShadow,
+                    }}
+                  >
+                    {previewTitle}
+                  </p>
+                </div>
+              )}
 
               {/* Legenda de exemplo no estilo escolhido */}
               <div className="absolute left-[7%] w-[86%] flex justify-center" style={{ bottom: '22%' }}>
-                <Caption estilo={design.estilo_legenda} size="7.4cqw" />
+                <Caption estilo={previewDesign.estilo_legenda} size="7.4cqw" />
               </div>
 
-              {detailLoading && (
+              {detailLoading && !marcaModo && (
                 <div className="absolute inset-0 z-10 grid place-items-center bg-black/55 backdrop-blur-[2px]">
                   <Loader2 size={22} className="animate-spin text-accent" />
                 </div>
@@ -1488,16 +1835,49 @@ export default function DesignPanel({ onToast, active = true }: Props) {
 
           {/* Chips com os valores ativos */}
           <div className="w-full flex flex-wrap justify-center gap-1.5 shrink-0">
-            <Chip label="Estilo" value={estiloInfo.nome} />
-            <Chip label="Fonte" value={fontInfo.label} />
-            <Chip label="Cor" value={corInfo.key} dot={corHex} />
-            <Chip label="Overlay" value={design.overlay ? `Overlay ${design.overlay}` : 'Nenhuma'} />
-            {!isRanking && <Chip label="Filtro" value={filtroInfo.key} />}
-            <Chip label="Título" value={`${design.title_y}px`} />
-            {isRanking && <Chip label="Lista" value={`${design.itens_y}px`} />}
-            {isRanking && <Chip label="Layout" value={design.layout_modo === 'shorts' ? 'Shorts' : design.layout_modo === 'auto' ? 'Automático' : 'Horizontal'} />}
-            {isRanking && musicLabel && <Chip label="Música" value={musicLabel} />}
+            {marcaModo ? (
+              <>
+                <Chip label="Marca" value={marcaPreviewBase.nome.trim() || (marcaEditingId ? 'Sem nome' : 'Nova marca')} />
+                <Chip label="Overlay" value={marcaPreviewBase.overlay ? `Overlay ${marcaPreviewBase.overlay}` : 'Nenhum'} />
+                <Chip label="Alternativos" value={marcaPreviewAlternativos.length === 0 ? 'Nenhum' : `${marcaPreviewAlternativos.length}`} />
+                <Chip label="Fonte" value={fontInfo.label} />
+                <Chip label="Trilhas" value={marcaPreviewBase.musicas.length === 0 ? 'Só Sem música' : `${marcaPreviewBase.musicas.length}`} />
+                <Chip label="Locução final" value={marcaPreviewLocucao || 'Nenhuma'} />
+                <Chip label="Pasta" value={pastaLabel(marcaEditando?.pasta)} />
+                <Chip label="Título no vídeo" value={marcaPreviewBase.mostrar_titulo ? 'Sim' : 'Oculto'} />
+              </>
+            ) : (
+              <>
+                {projectMarca && <Chip label="Marca" value={projectMarca.nome} />}
+                <Chip label="Estilo" value={estiloInfo.nome} />
+                <Chip label="Fonte" value={fontInfo.label} />
+                <Chip label="Cor" value={corInfo.key} dot={corHex} />
+                <Chip label="Overlay" value={design.overlay ? `Overlay ${design.overlay}` : 'Nenhuma'} />
+                {!isRanking && <Chip label="Filtro" value={filtroInfo.key} />}
+                <Chip label="Título" value={`${design.title_y}px`} />
+                {isRanking && <Chip label="Lista" value={`${design.itens_y}px`} />}
+                {isRanking && <Chip label="Layout" value={design.layout_modo === 'shorts' ? 'Shorts' : design.layout_modo === 'auto' ? 'Automático' : 'Horizontal'} />}
+                {isRanking && musicLabel && <Chip label="Música" value={musicLabel} />}
+              </>
+            )}
           </div>
+
+          {marcaModo && (
+            <div className="w-full space-y-1 text-[10.5px] text-muted leading-snug text-center shrink-0">
+              <p>
+                <span className="font-semibold text-white/80">Trilhas permitidas:</span>{' '}
+                {marcaPreviewBase.musicas.length === 0 ? 'nenhuma — só Sem música' : marcaPreviewTrilhas.join(', ')}
+              </p>
+              <p>
+                <span className="font-semibold text-white/80">Locução final:</span>{' '}
+                {marcaPreviewLocucao || 'nenhuma — sem voz final nem CTA genérico'}
+              </p>
+              <p>
+                <span className="font-semibold text-white/80">Pasta dos clipes:</span>{' '}
+                <span className="font-mono text-white/80">{pastaLabel(marcaEditando?.pasta)}</span>
+              </p>
+            </div>
+          )}
 
           {legendaDesligada && (
             <div className="w-full flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/[0.07] px-2.5 py-2 text-[10.5px] leading-snug text-warn/90">
@@ -1509,9 +1889,11 @@ export default function DesignPanel({ onToast, active = true }: Props) {
           )}
 
           <p className="text-[10.5px] text-muted text-center leading-snug shrink-0">
-            {hasTarget
-              ? 'O preview reflete o alvo selecionado. Cada escolha é aplicada na hora.'
-              : 'Prévia com valores padrão. Selecione um alvo em "Aplicar em" para salvar.'}
+            {marcaModo
+              ? 'Prévia do preset da marca com a composição do preview. Salvar não altera o projeto em "Aplicar em".'
+              : hasTarget
+                ? 'O preview reflete o alvo selecionado. Cada escolha é aplicada na hora.'
+                : 'Prévia com valores padrão. Selecione um alvo em "Aplicar em" para salvar.'}
           </p>
         </div>
       </aside>

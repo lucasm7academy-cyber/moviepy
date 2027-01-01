@@ -1,9 +1,9 @@
 # MoviePy Studio
 
-Ferramenta local para transformar vídeos do YouTube/Instagram em clips verticais
-9:16 (TikTok/Reels/Shorts) e vídeos de ranking/montagem: baixa trechos, aplica
-overlay, título, tarja, filtro, narração neural, legenda automática, hook, trilha
-sonora e efeitos, e salva o resultado em `clips/`.
+Ferramenta local para produzir vídeos curtos para marcas. A partir de trechos
+do YouTube/Instagram, cria clipes verticais 9:16, rankings e montagens para
+TikTok, Reels e Shorts. O fluxo reúne recorte, identidade visual, legenda, trilha,
+locução e efeitos; os vídeos são salvos localmente em `clips/`.
 
 ## Serviços e portas
 

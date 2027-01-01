@@ -136,6 +136,36 @@ export interface NarrationVoice {
   tipo:  string
 }
 
+/** Preset visual de uma marca (GET/POST/PUT /api/marcas e snapshot em Ranking.marca). */
+export interface Marca {
+  id:            string
+  nome:          string
+  ativo:         boolean
+  /** Slug do diretório dos clipes da marca, sem prefixo: `clips/{pasta}/`. */
+  pasta:         string
+  /** Overlay padrão dos novos projetos (id do GET /api/overlays) ou null. */
+  overlay:       string | null
+  /** Overlays alternativos permitidos nos novos projetos. */
+  overlays:      string[]
+  /** Rótulo de fonte aceito pelo app (Padrão, Manuscrita, Estilo 1, Estilo 2). */
+  fonte:         string
+  /** Arquivos `file` do GET /api/music permitidos nos novos projetos. */
+  musicas:       string[]
+  /** Arquivo `file` do GET /api/sfx (locução final) ou null. */
+  locucao_final: string | null
+  /** O título do projeto aparece no vídeo renderizado? Desligado: nome só do arquivo. */
+  mostrar_titulo: boolean
+}
+
+export type MarcaPayload = Pick<Marca, 'nome' | 'ativo' | 'overlay' | 'overlays' | 'fonte' | 'musicas' | 'locucao_final' | 'mostrar_titulo'>
+
+/** Item de /api/sfx (mesma forma de MusicItem). */
+export interface SfxItem {
+  id:    string
+  file:  string
+  label: string
+}
+
 // ── Ranking (Top N) ─────────────────────────────────────────────────────────────
 
 export interface RankingHook {
@@ -210,6 +240,8 @@ export interface Ranking {
   status:         string   // editando | na_fila | processando | enviando_drive | concluido | erro
   processado:     boolean
   itens:          RankingItem[]
+  /** Snapshot do preset da marca no momento da criação; ausente/null = projeto legado. */
+  marca?:         Marca | null
   drive_url?:     string
   upload_error?:  string
   // Campos que o backend já aceita no PATCH e devolve no GET.
@@ -293,7 +325,7 @@ export const api = {
   dequeueVideo:(idx: number)                => req<{ok:boolean}>('DELETE', `/api/videos/${idx}/queue`),
   // ── Ranking ──────────────────────────────────────────────────────────────────
 
-  createRanking:  (payload?: Partial<Pick<Ranking, 'titulo_geral' | 'tipo' | 'ordem' | 'trilha_fundo' | 'trilha_modo'>> & { quantidade?: number }) =>
+  createRanking:  (payload?: Partial<Pick<Ranking, 'titulo_geral' | 'tipo' | 'ordem' | 'trilha_fundo' | 'trilha_modo'>> & { quantidade?: number; marca_id?: string }) =>
                                                  req<Ranking>('POST', '/api/ranking', payload ?? {}),
   listRankings:   ()                           => req<Ranking[]>('GET', '/api/ranking'),
   listRankingsByType: (tipo: 'ranking' | 'montagem') => req<Ranking[]>('GET', '/api/ranking?tipo=' + tipo),
@@ -321,4 +353,10 @@ export const api = {
 
   // Voz de narração (seletor do pipeline de vídeo/ranking)
   narrationVoices:  ()                     => req<NarrationVoice[]>('GET', '/api/narration-voices'),
+
+  // ── Marcas (presets visuais para novos projetos) ─────────────────────────────
+  listMarcas:   ()                             => req<Marca[]>('GET', '/api/marcas'),
+  createMarca:  (payload: MarcaPayload)         => req<Marca>('POST', '/api/marcas', payload),
+  updateMarca:  (id: string, payload: MarcaPayload) => req<Marca>('PUT', `/api/marcas/${encodeURIComponent(id)}`, payload),
+  listSfx:      ()                             => req<SfxItem[]>('GET', '/api/sfx'),
 }

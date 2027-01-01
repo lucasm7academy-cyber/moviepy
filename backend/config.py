@@ -84,25 +84,25 @@ DOWNLOAD_DIR = os.path.join(ROOT, "downloads")
 FRAMES_DIR   = os.path.join(ROOT, "frames")   # cache de frames pro preview
 COOKIES_FILE = os.path.join(ROOT, "cookies.txt")
 
-# Player clients do YouTube usados pelo yt-dlp (versão 2026.08.19).
-# O antigo "tv_embedded" foi removido dessa versão do yt-dlp ("Skipping
-# unsupported client"). Os clients JSLESS que ainda entregam URLs de download
-# sem PO token/runtime JS são "visionos" (até 1080p/1440p, inclusive Shorts
-# comuns) e "android_vr" (1 formato progressivo 360p, usado como fallback).
-# A lista é tentada em ordem; "visionos" vem primeiro por entregar mais
-# resolução. Shorts marcados "made for kids" continuam indisponíveis nesses
-# clients (o YouTube responde UNPLAYABLE/SABR-only) — ver baixar_trecho.
-YT_PLAYER_CLIENTS = ["visionos", "android_vr"]
+# Player clients do YouTube usados pelo yt-dlp (>= 2026.12.12).
+# "tv_embedded" nao existe mais ("Skipping unsupported client"). A cadeia
+# usa "visionos" (maior resolucao), "android_vr" (fallback) e "tv_samsung",
+# que e o client que libera Shorts "made for kids": nesses videos o YouTube
+# responde UNPLAYABLE aos clients JSLESS e SABR-only aos clients web.
+YT_PLAYER_CLIENTS = ["visionos", "android_vr", "tv_samsung"]
 # Compatibilidade com quem importa o nome antigo (primeiro client da lista).
 YT_PLAYER_CLIENT = YT_PLAYER_CLIENTS[0]
 
 # Formato de download: prioriza H.264 (avc1) até 1080p com áudio m4a; cai para
-# qualquer mp4 <=1080p e, por último, o melhor disponível.
+# qualquer mp4 até 1080p e, por último, o melhor disponível.
+# O limite é width<=1920 E height<=1920 para aceitar tanto horizontal 1920x1080
+# quanto Shorts verticais 1080x1920. Antes height<=1080 excluía o 1080x1920 e o
+# YouTube entregava 480x854, que era esticado para 1080x1920 (vídeo borrado).
 YT_FORMAT = (
-    "bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]"
-    "/bv*[vcodec^=avc1][height<=1080]+ba"
-    "/bv*[height<=1080][ext=mp4]+ba[ext=m4a]"
-    "/b[height<=1080][ext=mp4]"
+    "bv*[vcodec^=avc1][width<=1920][height<=1920]+ba[ext=m4a]"
+    "/bv*[vcodec^=avc1][width<=1920][height<=1920]+ba"
+    "/bv*[width<=1920][height<=1920][ext=mp4]+ba[ext=m4a]"
+    "/b[width<=1920][height<=1920][ext=mp4]"
     "/best"
 )
 
@@ -478,7 +478,7 @@ RANKING_ORDEM_DEFAULT      = "decrescente"   # 5 → 1 (topo primeiro)
 # de partida: cada projeto continua editavel no painel depois de criado.
 # Nao mexem no pipeline de video avulso, que segue com COR_TITULO_DEFAULT.
 RANKING_COR_TITULO_DEFAULT  = "Amarelo"
-RANKING_TRILHA_MODO_DEFAULT = "ducking"   # "Música Dinâmica (abaixa na fala)"
+RANKING_TRILHA_MODO_DEFAULT = "100_musica"   # Música nossa em 100% (áudio original mudo); O alterna no HUD
 RANKING_DURACAO_FIXA_DEFAULT      = 12.0     # s por item (modo "fixa")
 RANKING_DURACAO_TOPO_PROP        = 18.0     # s do item #1 (modo "proporcional")
 RANKING_DURACAO_BASE_PROP       = 8.0      # s dos demais (modo "proporcional")

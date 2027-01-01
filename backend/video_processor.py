@@ -3,6 +3,7 @@ import tempfile
 import time
 import asyncio
 import json
+import math
 import re
 import subprocess
 import urllib.request
@@ -31,9 +32,9 @@ import subtitles
 
 _ENCODERS_HW = [
     ("h264_nvenc", [
-        "-preset", "p1",
+        "-preset", "p4",
         "-rc",     "vbr",
-        "-cq",     "22",
+        "-cq",     "20",
         "-b:v",    "10M",
         "-maxrate","20M",
         "-bufsize", "30M",
@@ -50,7 +51,7 @@ _ENCODERS_HW = [
     ]),
 ]
 
-_PARAMS_CPU = ["-preset", "ultrafast", "-crf", "22", "-map_metadata", "-1"]
+_PARAMS_CPU = ["-preset", "veryfast", "-crf", "20", "-map_metadata", "-1"]
 
 _SIGLA_HW = {"h264_nvenc": "NVENC", "h264_amf": "AMF"}
 
@@ -894,7 +895,7 @@ def _ydl_opts(**kw) -> dict:
     base = {
         "quiet": True, "noplaylist": True, "no_warnings": True,
         # Cadeia de clients suportados pelo yt-dlp atual (ver config.py).
-        # "tv_embedded" não existe mais na versão 2026.08.19.
+        # "tv_embedded" não existe mais; a lista inclui "tv_samsung" (Shorts kids).
         "extractor_args": {"youtube": {"player_client": list(YT_PLAYER_CLIENTS)}},
     }
     if os.path.exists(COOKIES_FILE) and is_valid_cookies_file(COOKIES_FILE):
@@ -906,9 +907,9 @@ def _ydl_opts(**kw) -> dict:
 def mensagem_erro_download(url: str, exc: Exception) -> str:
     """Traduz o erro do yt-dlp numa mensagem clara para o usuário/projeto.
 
-    Casos conhecidos: Shorts marcados "made for kids"/restritos respondem
-    UNPLAYABLE nos clients visionos/android_vr e SABR-only (sem URL) nos
-    clients web — o yt-dlp 2026.08.19 não consegue baixá-los.
+    Casos conhecidos: vídeos indisponíveis/privados/restritos que o YouTube
+    não libera para download (mesmo com a cadeia visionos/android_vr/
+    tv_samsung do yt-dlp >= 2026.12.12).
     """
     texto = str(exc) or type(exc).__name__
     baixo = texto.lower()
@@ -921,7 +922,7 @@ def mensagem_erro_download(url: str, exc: Exception) -> str:
         if eh_short:
             return (
                 "Shorts restrito/não baixável: o YouTube não liberou formatos "
-                "para download (made for kids/restrito ou só SABR). "
+                "para download (restrito/made for kids ou só SABR). "
                 f"Detalhe: {texto[:200]}"
             )
         return (
@@ -931,6 +932,56 @@ def mensagem_erro_download(url: str, exc: Exception) -> str:
     if "403" in texto or "forbidden" in baixo:
         return f"Download bloqueado pelo YouTube (403/Forbidden). Detalhe: {texto[:200]}"
     return texto
+
+
+def preparar_overlay_render(overlay_path: str | None) -> str | None:
+    """Devolve um PNG de overlay no tamanho do quadro (WIDTH x HEIGHT).
+
+    Os filtros ffmpeg desenham o overlay em 0:0 sem redimensionar. Quando o
+    arquivo tem dimensão diferente de 1080x1920 (os overlay1/overlay2 estão
+    em 941x1672), a máscara cobre só um canto do quadro: o vídeo aparece nas
+    bordas direita/inferior e a janela/título ficam deslocados em relação ao
+    preview da extensão, que estica o PNG com `object-fit: cover`.
+    Redimensiona uma única vez com Lanczos e guarda em cache temporário por
+    caminho + mtime + tamanho; overlays já em 1080x1920 voltam sem custo.
+    """
+    if not overlay_path or not os.path.exists(overlay_path):
+        return overlay_path
+    try:
+        import hashlib
+        from PIL import Image
+        with Image.open(overlay_path) as im:
+            if im.size == (WIDTH, HEIGHT):
+                return overlay_path
+            st = os.stat(overlay_path)
+            base_chave = f"{os.path.abspath(overlay_path)}|{st.st_mtime_ns}|{st.st_size}|{WIDTH}x{HEIGHT}"
+            chave = hashlib.sha1(base_chave.encode("utf-8")).hexdigest()[:12]
+            cache_dir = os.path.join(tempfile.gettempdir(), "moviepy_overlays")
+            os.makedirs(cache_dir, exist_ok=True)
+            dest = os.path.join(cache_dir, f"ov_{chave}_{WIDTH}x{HEIGHT}.png")
+            if not os.path.exists(dest):
+                escalado = im.convert("RGBA").resize(
+                    (WIDTH, HEIGHT), Image.Resampling.LANCZOS
+                )
+                fd, tmp = tempfile.mkstemp(dir=cache_dir, suffix=".png")
+                os.close(fd)
+                try:
+                    escalado.save(tmp, "PNG")
+                    os.replace(tmp, dest)
+                finally:
+                    if os.path.exists(tmp):
+                        try:
+                            os.unlink(tmp)
+                        except OSError:
+                            pass
+            print(
+                f"[overlay] {os.path.basename(overlay_path)} "
+                f"{im.size[0]}x{im.size[1]} -> {WIDTH}x{HEIGHT} (cache)"
+            )
+            return dest
+    except Exception as e:
+        print(f"[overlay] falha ao normalizar {overlay_path}: {e}")
+        return overlay_path
 
 
 def baixar_video(url: str, progress_hook=None) -> str:
@@ -1325,7 +1376,7 @@ def extrair_frame_ex(url: str, out_path: str, t: float = 3.0) -> tuple[bool, str
         # Clients JSLESS entregam formatos DASH video-only + HLS/HTTPS:
         # pega o melhor vídeo até 720p (só precisamos do frame, áudio não importa).
         ydl_opts = _ydl_opts(
-            format="bestvideo[height<=720][protocol^=http][ext=mp4]/bestvideo[height<=720][ext=mp4]/bestvideo[height<=720]/best[ext=mp4][height<=720]/best[height<=480]/bestvideo/best",
+            format="bestvideo[width<=1280][height<=1280][protocol^=http][ext=mp4]/bestvideo[width<=1280][height<=1280][ext=mp4]/bestvideo[width<=1280][height<=1280]/best[ext=mp4][width<=1280][height<=1280]/best[height<=480]/bestvideo/best",
         )
         stream_url = None
         try:
@@ -1988,12 +2039,60 @@ def _adicionar_trilha_fundo(video_path: str, musica_fundo: str, modo: str) -> bo
         return False
 
 
-def adicionar_cta_final_audio(video_path: str) -> bool:
+CTA_DURACAO_FIXA_S = 2.4
+
+
+def _duracao_audio_arquivo(caminho: str) -> float | None:
+    """Duração real de um áudio: stream a:0 primeiro, fallback format."""
+    if not caminho or not os.path.isfile(caminho):
+        return None
+
+    def _probe(cmd: list[str]) -> float | None:
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        except Exception:
+            return None
+        if r.returncode != 0:
+            return None
+        for linha in (r.stdout or "").strip().splitlines():
+            linha = linha.strip()
+            if not linha:
+                continue
+            try:
+                valor = float(linha)
+            except ValueError:
+                continue
+            if valor > 0 and math.isfinite(valor):
+                return valor
+        return None
+
+    base = ["ffprobe", "-v", "error"]
+    dur = _probe(base + [
+        "-select_streams", "a:0",
+        "-show_entries", "stream=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", caminho,
+    ])
+    if dur is None:
+        dur = _probe(base + [
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", caminho,
+        ])
+    return dur
+
+
+def adicionar_cta_final_audio(video_path: str, voz: str | None = None) -> bool:
     """
     Adiciona no final do vídeo (sem legendas) o áudio CTA "já segue nois ai",
     misturando com o áudio original do vídeo e abaixando o volume do áudio
-    original nos últimos ~2.4s.
+    original durante a locução.
     NÃO congela o frame final. Copia a stream de vídeo para máxima performance.
+
+    `voz` opcional: quando informado (projeto com preset de marca), usa SOMENTE
+    esse arquivo de locução — sem cair no CTA genérico nem em fallback externo —
+    e posiciona o início pela duração REAL do arquivo (stream a:0, fallback
+    format), para não cortar falas de marca mais longas que 2,4s.
+    Sem `voz`, preserva o comportamento legado (2,4s fixos e
+    `sfx/cta_segue_nois.mp3`).
 
     O sino de notificação (Plinnnn) que vinha depois da locução foi removido —
     decisão do Lucas, fica só o áudio. `notificacao.MP3` continua no SFX_DIR e
@@ -2001,13 +2100,19 @@ def adicionar_cta_final_audio(video_path: str) -> bool:
     ranking_processor), então NÃO apague o arquivo.
     """
     from config import SFX_DIR
-    cta_voice = os.path.join(SFX_DIR, "cta_segue_nois.mp3")
-    if not os.path.exists(cta_voice):
-        alt = r"C:\Users\78787\Downloads\MiniMax_2026-07-11_21_07_55_sett.mp3"
-        if os.path.exists(alt):
-            cta_voice = alt
-        else:
+    if voz is not None:
+        cta_voice = voz
+        if not os.path.isfile(cta_voice):
+            print(f"[CTA] locução final não encontrada: {cta_voice}")
             return False
+    else:
+        cta_voice = os.path.join(SFX_DIR, "cta_segue_nois.mp3")
+        if not os.path.exists(cta_voice):
+            alt = r"C:\Users\78787\Downloads\MiniMax_2026-07-11_21_07_55_sett.mp3"
+            if os.path.exists(alt):
+                cta_voice = alt
+            else:
+                return False
 
     tmpdir = os.path.dirname(video_path)
     out_mixed = video_path + ".cta.mp4"
@@ -2020,9 +2125,13 @@ def adicionar_cta_final_audio(video_path: str) -> bool:
         ]
         res = subprocess.run(cmd_dur, capture_output=True, text=True, timeout=10)
         dur = float(res.stdout.strip())
-        
-        # O CTA dura 2.4s no total. O som começa em dur - 2.4s
-        start_time = max(0.0, dur - 2.4)
+
+        if voz is not None:
+            cta_dur = _duracao_audio_arquivo(cta_voice) or CTA_DURACAO_FIXA_S
+        else:
+            cta_dur = CTA_DURACAO_FIXA_S
+        # O som começa em dur - duração da locução (legado: 2.4s fixos).
+        start_time = max(0.0, dur - cta_dur)
         delay_ms = int(start_time * 1000)
 
         # Comando ffmpeg para mixar os áudios copiando o vídeo (-c:v copy)
@@ -2178,7 +2287,7 @@ async def processar_video(item: dict, clip_index: int, emit) -> str | None:
                 tc.close()
 
         # ── Monta comando ffmpeg único ──
-        overlay_path_local = OVERLAYS.get(item.get("overlay", "1"))
+        overlay_path_local = preparar_overlay_render(OVERLAYS.get(item.get("overlay", "1")))
         video_y = item.get("video_y", VIDEO_Y_DEFAULT)
         scale_w = int(WIDTH * VIDEO_SCALE_RATIO_HORIZONTAL)
         scale_h = int(HEIGHT * VIDEO_SCALE_RATIO_VERTICAL)

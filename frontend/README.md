@@ -17,13 +17,15 @@ O app tem duas abas: **Fila** e **Visual**.
 | --- | --- |
 | `index.html`, `src/main.tsx` | Bootstrap Vite/React |
 | `src/App.tsx` | Estado global, abas `Fila`/`Visual`, conexão WebSocket, polling de rankings, toasts, ações da fila e modal de pastas |
-| `src/api.ts` | Cliente HTTP tipado (`api.*`) e tipos de domínio (videos, ranking, pastas, clips) |
+| `src/api.ts` | Cliente HTTP tipado (`api.*`) e tipos de domínio (videos, ranking, pastas, clips, marcas, SFX) |
+| `src/marcas.ts` | Estado/rascunho do preset de marca (`MarcaDraft`), conversão para payload, detecção de alterações e rótulos auxiliares (trilha, pasta, marca inativa) |
 | `src/ws.ts` | Cliente `progressSocket`, reconexão automática e union `WsEvent` |
 | `src/components/Header.tsx` | GPU ativa, pasta de destino do Drive, contagem da fila e botão global de processar |
 | `src/components/FilaPanel.tsx` | Aba Fila: fila unificada de vídeos, rankings e montagens; agrupamento por status, progresso, tempo, filtros (`Todos`/`Vídeos`/`Rankings`/`Montagens`); `+ Vídeo por link` (URL ou busca viral), `+ Projeto` (ranking/montagem), `Processar fila`, enfileirar/remover, excluir, reprocessar e modal de clips |
 | `src/components/ClipsPanel.tsx` | Lista e download dos clips prontos em `clips/` (`/api/clips`), exibido no modal da Fila |
-| `src/components/DesignPanel.tsx` | Aba Visual: seletor "Aplicar em" (vídeos da fila, rankings, montagens ou nenhum), galerias de estilos de legenda, fontes, cores do título, máscaras/overlays, filtros de vídeo, configurações do projeto (`RankingGlobalConfigPanel`) e preview 9:16 ao vivo com frame real (`/api/frame`), título e itens do projeto; sincroniza por polling com a aba ativa (~1 s no detalhe, ~2,5 s nas listas) e segue automaticamente projeto novo criado pela extensão |
-| `src/ranking/RankingGlobalConfigPanel.tsx` | Configuração global do projeto ranking/montagem usado pela aba Visual (título geral, quantidade, ordem, transição, layout, trilha, SFX, legenda, narração) |
+| `src/components/DesignPanel.tsx` | Aba Visual: seletor "Aplicar em" (vídeos da fila, rankings, montagens ou nenhum), barra e modo de edição de **Marcas** (presets), galerias de estilos de legenda, fontes, cores do título, máscaras/overlays, filtros de vídeo, trilha do projeto marcado com marca (limitada ao snapshot) e preview 9:16 ao vivo com frame real (`/api/frame`), título e itens do projeto; sincroniza por polling com a aba ativa (~1 s no detalhe, ~2,5 s nas listas) e segue automaticamente projeto novo criado pela extensão |
+| `src/components/MarcaPanel.tsx` | Barra compacta de marcas (`MarcaBar`: seletor, Nova marca, Editar preset, atualizar) e editor do preset (`MarcaEditor`: nome, pasta de clipes somente leitura, fonte, overlay padrão/alternativos, trilhas múltiplas, locução final, ativar/desativar e salvar/descartar) |
+| `src/ranking/RankingGlobalConfigPanel.tsx` | Configuração global do projeto ranking/montagem (título geral, quantidade, ordem, transição, layout, trilha, SFX, legenda, narração); permanece no diretório, mas não é montado pelo `App.tsx` atual |
 | `src/components/StatusBar.tsx` | Mensagem de status na base do app |
 | `src/components/FolderPanel.tsx` | Pastas de destino do Drive (`/api/pastas`) |
 | `public/` | Ícones, logo e fontes de preview (`fonts/`) |
@@ -32,8 +34,8 @@ O app tem duas abas: **Fila** e **Visual**.
 Componentes `AddVideoPanel.tsx`, `VideoQueue.tsx`, `ConfigPanel.tsx`,
 `PreviewPanel.tsx`, `ProgressPanel.tsx` e, em `src/ranking/`, `RankingTab.tsx`,
 `RankingCreatePanel.tsx`, `RankingList.tsx`, `RankingItemCard.tsx`,
-`RankingProgressPanel.tsx` e `RankingPrefiewPanel.tsx` permanecem no diretório, mas não são montados pelo
-`App.tsx` atual.
+`RankingProgressPanel.tsx`, `RankingPrefiewPanel.tsx` e `RankingGlobalConfigPanel.tsx`
+permanecem no diretório, mas não são montados pelo `App.tsx` atual.
 
 ## Fluxo
 
@@ -63,17 +65,46 @@ Componentes `AddVideoPanel.tsx`, `VideoQueue.tsx`, `ConfigPanel.tsx`,
    estilos de legenda `AMARELO_CLASSICO`, `POP_BRANCO`, `BOX_HORMOZI`,
    `NEON_VERDE`; fontes `Padrão`, `Manuscrita`, `Estilo 1`, `Estilo 2`; sete
    cores de título; máscaras/overlays de `assets/overlays/` (`/api/overlays`);
-   filtros `Nenhum`, `Suave`, `Preto e Branco` (somente vídeo). Para
-   ranking/montagem, exibe também `RankingGlobalConfigPanel` (título geral,
-   quantidade, ordem, transição, layout, cores dos itens, SFX, trilha, legenda,
-   narração) e espelha o retorno do backend no preview 9:16 ao vivo. O preview
-   usa o frame real do item de maior posição com link (ou do vídeo da fila) via
+   filtros `Nenhum`, `Suave`, `Preto e Branco` (somente vídeo). O preview usa o
+   frame real do item de maior posição com link (ou do vídeo da fila) via
    `/api/frame?url=&t=` (fallback thumbnail do YouTube e depois `SampleStage`),
    mostra `titulo_geral`/título do vídeo, a lista de itens ordenada e o chip de
    música. Enquanto a aba Visual está ativa, `DesignPanel` faz polling leve
    (`GET /api/ranking/{id}` a cada ~1 s e listas a cada ~2,5 s, pausado com
    `document.hidden`) sem atropelar edições locais em voo; projeto novo criado
    pela extensão (ranking/montagem) é auto-selecionado.
+
+   **Marcas (presets para novos projetos):** dentro da mesma aba Visual, abaixo
+   de "Aplicar em", uma barra compacta (`MarcaBar`) seleciona a marca (carregada
+   de `GET /api/marcas`, inclusive inativas; a seleção fica em localStorage),
+   cria uma nova marca e abre/fecha o modo de edição do preset. O modo marca é
+   separado do projeto em "Aplicar em": as galerias do projeto são substituídas
+   pelo `MarcaEditor`, que só persiste ao clicar em `Salvar marca`/`Salvar
+   alterações` (POST/PUT explícitos, sem autosave e sem `applyPatch` no projeto
+   selecionado). Campos: nome (obrigatório), pasta de clipes somente leitura
+   `clips/{pasta}/` (calculada pelo servidor), fonte entre as já aceitas no app,
+   overlays permitidos (múltipla escolha, miniaturas de `/api/overlays`) e
+   overlay padrão (o primeiro marcado vira padrão automaticamente; remover o
+   padrão escolhe outro permitido; o select só lista permitidos), trilhas permitidas (seleção múltipla de arquivos `file` de
+   `GET /api/music`, rótulos locais) e locução final (`Nenhuma` ou arquivo de
+   `GET /api/sfx`, colocado manualmente na pasta `sfx/` do app; sem upload).
+   Checkbox **Mostrar título no vídeo** (`mostrar_titulo`): desligado mantém o
+   título do projeto como nome do arquivo salvo, sem desenhá-lo sobre o overlay;
+   o preview do preset e o preview de projeto com marca oculta escondem o
+   título nesse caso.
+   `Desativar`/`Reativar` envia PUT do registro salvo (com confirmação ao
+   desativar e aviso quando há rascunho não salvo) e nunca apaga arquivos ou
+   clipes; a pasta é preservada. Erros de validação/referência (409/422) e de
+   carregamento aparecem na barra/editor. Enquanto o modo marca está ativo, o
+   preview 9:16 mostra o preset com a composição existente (fonte e overlay do
+   rascunho sobre o `SampleStage`, chips e resumo de trilhas, locução e pasta),
+   sem ler o projeto em "Aplicar em". Fora do modo marca, um projeto
+   ranking/montagem que tenha `marca` (snapshot) ganha a seção "Trilha do
+   projeto" com apenas `Sem música` + as trilhas do snapshot; projeto sem marca
+   mantém o comportamento legado. A prévia do projeto marcado mostra o chip
+   `Marca`. Novos projetos herdam o preset no backend ao serem criados com
+   `marca_id` (a extensão usa um seletor local de marca); editar o preset nunca
+   altera projetos já criados.
 4. **Edição de configuração**: não há painel de configuração na Fila; o ajuste
    fino de design/visual dos itens (legenda, fonte, cor, máscara, filtro e
    configurações globais do projeto) mora na aba **Visual**, e a captura de
@@ -97,9 +128,25 @@ Componentes `AddVideoPanel.tsx`, `VideoQueue.tsx`, `ConfigPanel.tsx`,
   `8095`; `/api/narration-voices` lista "XTTS offline" quando o serviço não
   responde. Na aba Visual, os interruptores de narração/legenda do projeto
   ficam em `RankingGlobalConfigPanel`.
+- Marcas: `GET /api/marcas` devolve um array direto de
+  `{ id, nome, ativo, pasta, overlay, overlays, fonte, musicas, locucao_final }`
+  (inclui inativas); `POST /api/marcas` e `PUT /api/marcas/{id}` recebem
+  `{ nome, ativo, overlay, overlays, fonte, musicas, locucao_final }` e
+  devolvem a mesma forma com `id`/`pasta` calculados pelo servidor. `overlay` é
+  um id de `GET /api/overlays` (ou null), `overlays` são alternativos, `fonte` é
+  um rótulo aceito no app, `musicas` são arquivos `file` de `GET /api/music`,
+  `locucao_final` é um `file` de `GET /api/sfx` (ou null). Referência inválida
+  responde 422 e nome/pasta duplicado responde 409; não há exclusão de marca
+  (desativa-se via PUT). `POST /api/ranking` aceita `marca_id` opcional; quando
+  o projeto criado tem `marca`, o snapshot é devolvido em `GET`/listas e
+  `marca` ausente/null indica projeto legado. Com `marca`, `musicas` vazio
+  significa só `Sem música` e `locucao_final` null significa não inserir voz
+  final nem CTA genérico. A fonte do contrato é o schema Pydantic/OpenAPI do
+  backend, sem segunda especificação versionada.
 - As extensões Chrome (`montage_companion_live/`, `ranking_companion_live/`,
   `MoviePy-Ranking-Video/`) capturam cortes no YouTube; a configuração visual
-  dos alvos fica no app (aba Visual).
+  dos alvos fica no app (aba Visual). O seletor de marca da extensão é local
+  (storage), sem rota própria de seleção.
 
 ## Verificações e limites
 

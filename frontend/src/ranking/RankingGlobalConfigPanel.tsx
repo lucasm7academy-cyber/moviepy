@@ -338,7 +338,7 @@ export default function RankingGlobalConfigPanel({ ranking, overlays, onChange }
                 <button
                   onClick={() => handleChange({ trilha_modo: '100_musica' })}
                   className={`flex-1 py-1 px-1.5 rounded text-[10px] font-medium border transition-all cursor-pointer ${
-                    (ranking.trilha_modo ?? '50_50') === '100_musica'
+                    (ranking.trilha_modo ?? '100_musica') === '100_musica'
                       ? 'bg-accent/20 border-accent text-accent font-semibold'
                       : 'bg-card2 border-border text-muted hover:text-white'
                   }`}

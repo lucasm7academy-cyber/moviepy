@@ -73,8 +73,10 @@ logging.getLogger("uvicorn.access").addFilter(_FiltroLogPolling())
 from video_processor import GPU_AVAILABLE, CODEC_VIDEO, gpu_info, processar_video, proximo_titulo, extrair_frame, extrair_frame_ex, obter_duracao
 from viral_fetcher import buscar_videos_virais
 import drive_uploader
+import marcas
 import pastas
 import ranking_processor as ranking_p
+from marcas import MarcaEntrada, MarcaSaida
 from config import (
     RANKING_ORDEM_DEFAULT, RANKING_DURACAO_FIXA_DEFAULT,
     RANKING_COR_TITULO_DEFAULT, RANKING_TRILHA_MODO_DEFAULT,
@@ -185,6 +187,9 @@ def _normalizar_estado_carregado(videos: list[dict], rankings: list[dict]) -> No
     for rk in rankings:
         if rk.get("status") in _STATUS_RANKING_EM_EXECUCAO:
             rk["status"] = "editando"
+        marca_snap = rk.get("marca")
+        if isinstance(marca_snap, dict):
+            marcas.normalizar_snapshot_projeto(marca_snap)
 
 
 def _estado_atual_json() -> str:
@@ -597,7 +602,7 @@ class RankingModel(BaseModel):
     transicao_tipo:  str = "flash"
     transicao_sfx:   str = "none"
     trilha_fundo:    str | None = None
-    trilha_modo:     str = "50_50"
+    trilha_modo:     str = RANKING_TRILHA_MODO_DEFAULT
     hook:            dict | None = None
     outro:           dict | None = None
     legenda:         dict | None = None
@@ -926,29 +931,115 @@ def selecionar_pasta(req: dict):
     return {"ok": True, "pasta": pastas.selecionada()}
 
 
+# ── Marcas (preset local de overlay/fonte/trilhas/locução) ──────────────────
+
+@app.get("/api/marcas", response_model=list[MarcaSaida])
+def listar_marcas():
+    """Lista todas as marcas locais, inclusive as inativas."""
+    return marcas.listar_marcas()
+
+
+@app.post("/api/marcas", response_model=MarcaSaida)
+def criar_marca(req: MarcaEntrada):
+    try:
+        return marcas.criar_marca(req)
+    except marcas.ErroMarca as e:
+        raise HTTPException(e.status_code, str(e))
+
+
+@app.put("/api/marcas/{marca_id}", response_model=MarcaSaida)
+def atualizar_marca(marca_id: str, req: MarcaEntrada):
+    try:
+        return marcas.atualizar_marca(marca_id, req)
+    except marcas.ErroMarca as e:
+        raise HTTPException(e.status_code, str(e))
+
+
+def _clip_dentro_clips(base_real: str, caminho: str) -> bool:
+    try:
+        real = os.path.realpath(caminho)
+    except OSError:
+        return False
+    try:
+        comum = os.path.commonpath(
+            [os.path.normcase(base_real), os.path.normcase(real)]
+        )
+    except ValueError:
+        return False
+    return comum == os.path.normcase(base_real)
+
+
 @app.get("/api/clips")
 def list_clips():
+    """Lista MP4s da raiz e subpastas de clips/, sem expor links para fora."""
+    from urllib.parse import quote
+
     clips_dir = Path(OUTPUT_DIR)
     if not clips_dir.exists():
         return []
-    files = sorted(clips_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+    base_real = os.path.realpath(str(clips_dir))
+    arquivos: list[tuple[float, str, int]] = []
+    for raiz, dirs, nomes in os.walk(clips_dir, followlinks=False):
+        # Poda subpastas que sejam links/reparse apontando para fora de clips/.
+        dirs[:] = [
+            d for d in dirs
+            if _clip_dentro_clips(base_real, os.path.join(raiz, d))
+            and not os.path.islink(os.path.join(raiz, d))
+        ]
+        for nome in nomes:
+            if not nome.lower().endswith(".mp4"):
+                continue
+            full = os.path.join(raiz, nome)
+            if os.path.islink(full) or not _clip_dentro_clips(base_real, full):
+                continue
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            if not os.path.isfile(full):
+                continue
+            rel = os.path.relpath(full, str(clips_dir)).replace(os.sep, "/")
+            if rel.startswith("../") or rel == "..":
+                continue
+            arquivos.append((st.st_mtime, rel, st.st_size))
+    arquivos.sort(key=lambda item: item[0], reverse=True)
     return [
         {
-            "filename": f.name,
-            "size_mb":  round(f.stat().st_size / 1_048_576, 1),
-            "url":      f"/api/clips/{f.name}",
+            "filename": rel,
+            "size_mb":  round(size / 1_048_576, 1),
+            "url":      f"/api/clips/{quote(rel, safe='/')}",
         }
-        for f in files
+        for _, rel, size in arquivos
     ]
 
 
-@app.get("/api/clips/{filename}")
+@app.get("/api/clips/{filename:path}")
 def serve_clip(filename: str):
-    path = Path(OUTPUT_DIR) / filename
-    if not path.exists():
+    clips_dir = Path(OUTPUT_DIR)
+    base_real = os.path.realpath(str(clips_dir))
+    nome = (filename or "").replace("\\", "/")
+    if (
+        not nome
+        or "\x00" in nome
+        or nome.startswith("/")
+        or ":" in nome
+    ):
         raise HTTPException(404, "Arquivo não encontrado")
-    return FileResponse(str(path), media_type="video/mp4",
-                        filename=filename)
+    partes = nome.split("/")
+    if any(p in ("", ".", "..") for p in partes):
+        raise HTTPException(404, "Arquivo não encontrado")
+    path = os.path.join(base_real, *partes)
+    real = os.path.realpath(path)
+    if (
+        not _clip_dentro_clips(base_real, real)
+        or os.path.normcase(real) == os.path.normcase(base_real)
+        or os.path.islink(path)
+    ):
+        raise HTTPException(404, "Arquivo não encontrado")
+    if not os.path.isfile(real) or not real.lower().endswith(".mp4"):
+        raise HTTPException(404, "Arquivo não encontrado")
+    return FileResponse(real, media_type="video/mp4",
+                        filename=os.path.basename(real))
 
 
 @app.get("/api/overlays")
@@ -1044,6 +1135,12 @@ def delete_overlay(key: str):
     for v in lista_videos:
         if v.get("overlay") == key:
             v["overlay"] = fallback
+
+    # Presets de marca não podem ficar apontando para um overlay apagado.
+    try:
+        marcas.remover_overlay_das_marcas(key)
+    except Exception as e:
+        print(f"[marcas] falha ao atualizar presets após remover overlay {key}: {e}")
 
     return {"ok": True, "deleted": key}
 
@@ -1180,6 +1277,7 @@ class CreateRankingRequest(BaseModel):
     trilha_fundo:  str | None = None
     trilha_modo:   str | None = RANKING_TRILHA_MODO_DEFAULT
     tipo:          str = "ranking"
+    marca_id:      str | None = None
 
 
 def _novo_item_ranking(posicao: int, modelo: dict | None = None) -> dict:
@@ -1223,13 +1321,38 @@ def criar_ranking(req: CreateRankingRequest):
     tipo = "montagem" if req.tipo == "montagem" else "ranking"
     qtd = 0 if tipo == "montagem" else max(0, req.quantidade)
     itens = [_novo_item_ranking(i + 1) for i in range(qtd)]
+
+    overlay_inicial = "3"
+    font_inicial = "Padrão"
+    snapshot_marca = None
+    trilha_fundo = req.trilha_fundo
+    if req.marca_id is not None:
+        marca_id = req.marca_id.strip() if isinstance(req.marca_id, str) else ""
+        if not marca_id:
+            raise HTTPException(422, "marca_id inválido")
+        try:
+            snapshot_marca = marcas.snapshot_para_novo_projeto(marca_id)
+        except marcas.ErroMarca as e:
+            raise HTTPException(e.status_code, str(e))
+        overlay_inicial = snapshot_marca["overlay"]
+        font_inicial = snapshot_marca["fonte"]
+        if (
+            trilha_fundo is not None
+            and trilha_fundo != "none"
+            and trilha_fundo not in snapshot_marca["musicas"]
+        ):
+            raise HTTPException(
+                422,
+                f"trilha_fundo '{trilha_fundo}' não está permitida no preset da marca",
+            )
+
     rk = {
         "id": str(uuid.uuid4()),
         "tipo": tipo,
         "titulo_geral": req.titulo_geral,
         "ordem": req.ordem if req.ordem in ("decrescente", "crescente") else RANKING_ORDEM_DEFAULT,
         "quantidade": qtd,
-        "overlay": "3",
+        "overlay": overlay_inicial,
         "narrar_titulo_geral": False,
         "narrar_titulos_itens": False,
         "gerar_legenda": False,
@@ -1237,7 +1360,7 @@ def criar_ranking(req: CreateRankingRequest):
         "transicao_tipo": "fade_preto",
         # Fallback global, usado por item que esteja com transicao_sfx="default".
         "transicao_sfx": random.choice(RANKING_TRANSICAO_SFX_POOL),
-        "trilha_fundo": req.trilha_fundo,
+        "trilha_fundo": trilha_fundo,
         "trilha_modo": req.trilha_modo or RANKING_TRILHA_MODO_DEFAULT,
         "hook": None,
         "outro": {"texto": RANKING_OUTRO_DEFAULT_TEXTO, "estilo": RANKING_OUTRO_DEFAULT},
@@ -1246,12 +1369,13 @@ def criar_ranking(req: CreateRankingRequest):
         "processado": False,
         "itens": itens,
         "title_y": 220,
-        "font": "Padrão",
+        "font": font_inicial,
         "cor_titulo": RANKING_COR_TITULO_DEFAULT,
         "titulo_borda": True,
         "itens_y": 820,
         "esquema_cores": "colorido",
         "layout_modo": "auto",
+        "marca": snapshot_marca,
     }
     lista_rankings.append(rk)
     return rk
@@ -1281,6 +1405,32 @@ def editar_ranking(rid: str, req: dict):
     if not rk:
         raise HTTPException(404, "Ranking não encontrado")
     _exigir_editavel(rk)
+    marca_snap = rk.get("marca") if isinstance(rk.get("marca"), dict) else None
+    if marca_snap is not None:
+        if "overlay" in req and req["overlay"] is not None:
+            valor = req["overlay"]
+            # "" = nenhum overlay (atalho A / painel); ID precisa ser de alternativa da marca.
+            if valor != "" and (
+                valor not in (marca_snap.get("overlays") or [])
+                or valor not in OVERLAYS
+            ):
+                raise HTTPException(
+                    422,
+                    f"overlay '{valor}' não está permitido no preset da marca",
+                )
+        if "font" in req and req["font"] is not None:
+            if req["font"] not in FONTS:
+                raise HTTPException(
+                    422,
+                    f"fonte '{req['font']}' inválida",
+                )
+        if "trilha_fundo" in req and req["trilha_fundo"] is not None:
+            valor = req["trilha_fundo"]
+            if valor != "none" and valor not in (marca_snap.get("musicas") or []):
+                raise HTTPException(
+                    422,
+                    f"trilha_fundo '{valor}' não está permitida no preset da marca",
+                )
     campos = ["titulo_geral", "ordem", "quantidade", "overlay", "narrar_titulo_geral", "legendar_titulo_geral",
               "narrar_titulos_itens", "transicao_tipo", "transicao_sfx", "trilha_fundo", "trilha_modo",
               "hook", "outro", "legenda", "status", "title_y", "font", "cor_titulo", "titulo_borda", "itens_y", "esquema_cores", "layout_modo"]
@@ -1557,6 +1707,8 @@ def reprocessar_ranking(rid: str):
     
     rk["status"] = "editando"
     rk["processado"] = False
+    if rk.get("output_path"):
+        rk["output_anterior"] = rk["output_path"]
     rk["output_path"] = None
     rk["drive_id"] = None
     rk["drive_url"] = None

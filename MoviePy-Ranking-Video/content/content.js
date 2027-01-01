@@ -166,7 +166,7 @@
       return { rotulo: "Título do Novo Ranking:", placeholder: "RANKING", botao: "Criar ranking", dica: "Enter = criar | Esc = cancelar" };
     }
     if (modo === "new_video") {
-      return { rotulo: "Título do Novo Vídeo:", placeholder: "VÍDEO", botao: "Criar vídeo", dica: "Enter = criar | Esc = cancelar" };
+      return { rotulo: "Título do Novo Vídeo:", placeholder: "Sem título (opcional)", botao: "Criar vídeo", dica: "Enter = criar | Esc = cancelar" };
     }
     if (modo === "project_title") {
       return { rotulo: "Título Geral do Projeto:", placeholder: "Digite o título...", botao: "Salvar", dica: "Enter = salvar | Esc = cancelar" };
@@ -182,10 +182,13 @@
 
     if (modo === "new_ranking" || modo === "new_video") {
       var tipo = modo === "new_video" ? "montagem" : "ranking";
-      var tituloFinal = title || (tipo === "montagem" ? "VÍDEO" : "RANKING");
+      // Ranking mantém o preset "RANKING"; vídeo fica sem título por padrão
+      // (o título é opcional e o usuário digita se quiser).
+      var tituloFinal = title || (tipo === "montagem" ? "" : "RANKING");
       safeSendMessage({ type: "HUD_CREATE_PROJECT", tipo: tipo, titulo: tituloFinal }, function (res) {
         if (res && res.ok) {
-          showToast((tipo === "montagem" ? "Vídeo" : "Ranking") + " criado: " + tituloFinal + " · Z início · X fim");
+          var nomeTipo = tipo === "montagem" ? "Vídeo" : "Ranking";
+          showToast((tituloFinal ? nomeTipo + " criado: " + tituloFinal : nomeTipo + " criado") + " · Z início · X fim");
           hudRefresh();
           // Vai direto para o corte (Z/X/Enter). A música é opcional pelo
           // card "Música" / tecla M, que abre o seletor central.
@@ -330,6 +333,10 @@
     if (key === "m") { hudExecutarAtalho("music"); return; }
     if (key === "i") { hudExecutarAtalho("add_item"); return; }
     if (key === "g") { hudExecutarAtalho("generate"); return; }
+    if (key === "a") { hudExecutarAtalho("overlay"); return; }
+    if (key === "o") { hudExecutarAtalho("music_mode"); return; }
+    if (key === "b") { hudExecutarAtalho("marca"); return; }
+    if (key === "ç") { toggleEmbed(); return; }
     var tm = getVideoTime();
     var curUrl = window.location.href;
     var curTitle = getPageTitle();
@@ -437,7 +444,7 @@
     }
   }
 
-  function renderSeletorMusica(musicas, atual) {
+  function renderSeletorMusica(musicas, atual, vazioMsg) {
     if (!seletorMusicaLista) return;
     seletorMusicaAtual = atual || "none";
     seletorMusicaOpcoes = [{ file: "none", label: "Sem música" }].concat(
@@ -475,7 +482,7 @@
     if ((musicas || []).length === 0) {
       var vazio = document.createElement("div");
       vazio.className = "mp-music-empty";
-      vazio.textContent = "Nenhuma trilha encontrada na pasta music/.";
+      vazio.textContent = vazioMsg || "Nenhuma trilha encontrada na pasta music/.";
       seletorMusicaLista.appendChild(vazio);
     }
     marcarOpcaoMusica(idxAtual);
@@ -521,7 +528,8 @@
         return;
       }
       criarSeletorMusica();
-      renderSeletorMusica(res.musicas || [], res.trilha_fundo || "none");
+      var vazioMsg = res.marca_sem_musicas ? "Nenhuma música vinculada a esta marca." : "";
+      renderSeletorMusica(res.musicas || [], res.trilha_fundo || "none", vazioMsg);
       seletorMusicaEl.classList.add("show");
     });
   }
@@ -610,6 +618,8 @@
       showOverlay(data.tipo === "montagem" ? "new_video" : "new_ranking");
     } else if (data.type === "EDIT_TITLE_OVERLAY") {
       showOverlay("project_title");
+    } else if (data.type === "TOGGLE_EMBED") {
+      toggleEmbed();
     } else if (data.type === "HUD_SHORTCUT") {
       hudExecutarAtalho(data.action);
     } else if (data.type === "YOUTUBE_NAVIGATED") {
@@ -638,6 +648,7 @@
   var embedOpen = false;
   var embedWrap = null;
   var embedToggle = null;
+  var previewWrap = null;
 
   function _embedStyles() {
     var s = document.createElement("style");
@@ -658,8 +669,18 @@
       "font:14px Arial;cursor:pointer;}" +
       "#__mp_" + EMBED_PREFIX + "_embed_close:hover{background:#333;}" +
       "#__mp_" + EMBED_PREFIX + "_embed_frame{flex:1;border:none;width:100%;background:#0d0d14;}" +
+      // Preview flutuante do OUTRO lado da tela (esquerda), só o 9:16, sem
+      // controles; vive junto com o painel embutido (abre/fecha no Ç).
+      "#__mp_" + EMBED_PREFIX + "_preview{position:fixed;left:12px;top:50%;" +
+      "transform:translateY(-50%);height:min(70vh,760px);width:auto;aspect-ratio:9/16;" +
+      "max-width:calc(100vw - 24px);z-index:9999997;display:none;pointer-events:none;" +
+      "border-radius:12px;overflow:hidden;border:1px solid #333;background:#040408;" +
+      "box-shadow:0 10px 34px rgba(0,0,0,.6);}" +
+      "#__mp_" + EMBED_PREFIX + "_preview.open{display:block;}" +
+      "#__mp_" + EMBED_PREFIX + "_preview iframe{width:100%;height:100%;border:none;display:block;background:#040408;}" +
       "@media(max-width:700px){#__mp_" + EMBED_PREFIX + "_embed{top:auto;left:0;right:0;bottom:0;" +
-      "height:70vh;width:100vw;border-left:none;border-top:1px solid #333;box-shadow:0 -8px 30px rgba(0,0,0,.5);}}";
+      "height:70vh;width:100vw;border-left:none;border-top:1px solid #333;box-shadow:0 -8px 30px rgba(0,0,0,.5);}" +
+      "#__mp_" + EMBED_PREFIX + "_preview{height:min(42vh,420px);left:8px;}}";
     document.head.appendChild(s);
   }
 
@@ -668,10 +689,38 @@
     if (!frame) {
       frame = document.createElement("iframe");
       frame.id = "__mp_" + EMBED_PREFIX + "_embed_frame";
-      frame.src = chrome.runtime.getURL("sidepanel/sidepanel.html");
+      // ?embed=1: o painel embutido não desenha o preview dentro dele (o
+      // preview fica no iframe flutuante do outro lado da tela, ?preview=1).
+      frame.src = chrome.runtime.getURL("sidepanel/sidepanel.html?embed=1");
       frame.setAttribute("allow", "clipboard-write");
       frame.addEventListener("load", function () { frame.dataset.loaded = "1"; });
       embedWrap.appendChild(frame);
+    }
+  }
+
+  function openEmbedPreview() {
+    if (!previewWrap) {
+      previewWrap = document.createElement("div");
+      previewWrap.id = "__mp_" + EMBED_PREFIX + "_preview";
+      appendToBody(previewWrap);
+    }
+    if (!previewWrap.querySelector("iframe")) {
+      var pf = document.createElement("iframe");
+      pf.id = "__mp_" + EMBED_PREFIX + "_preview_frame";
+      pf.src = chrome.runtime.getURL("sidepanel/sidepanel.html?preview=1");
+      pf.setAttribute("allow", "clipboard-write");
+      pf.setAttribute("tabindex", "-1");
+      pf.setAttribute("aria-hidden", "true");
+      previewWrap.appendChild(pf);
+    }
+    previewWrap.classList.add("open");
+  }
+
+  function closeEmbedPreview() {
+    if (previewWrap) {
+      var pf = previewWrap.querySelector("iframe");
+      if (pf) pf.remove();
+      previewWrap.classList.remove("open");
     }
   }
 
@@ -690,7 +739,12 @@
     _ensureEmbedFrame();
     embedWrap.classList.add("open");
     embedOpen = true;
+    openEmbedPreview();
     hudAjustarDeslocamento();
+  }
+
+  function toggleEmbed() {
+    if (embedOpen) closeEmbed(); else openEmbed();
   }
 
   function closeEmbed() {
@@ -699,6 +753,7 @@
       if (frame) frame.remove();
       embedWrap.classList.remove("open");
     }
+    closeEmbedPreview();
     embedOpen = false;
     hudAjustarDeslocamento();
   }
@@ -806,12 +861,25 @@
     if (hudRefs.music) {
       if (p) {
         var lbl = p.trilha_label || "Sem música";
-        hudRefs.music.textContent = hudResumir(lbl, 3, 22);
-        hudRefs.music.title = "Música: " + lbl + " (clique para trocar)";
+        var semMusica = !p.trilha_fundo || p.trilha_fundo === "none";
+        var modoTxt = semMusica ? "sem" : (p.trilha_modo === "100_musica" ? "100%" : "baixa");
+        hudRefs.music.textContent = semMusica ? "Sem música" : (hudResumir(lbl, 3, 22) + " · " + modoTxt);
+        hudRefs.music.title = "Música: " + lbl + " · modo " + modoTxt + " (M escolher · O alternar modo)";
       } else {
         hudRefs.music.textContent = "-";
         hudRefs.music.title = "Escolher a música de fundo";
       }
+    }
+    if (hudRefs.marca) {
+      var mn = state && state.marcaNova ? state.marcaNova : null;
+      if (mn && mn.id) {
+        hudRefs.marca.textContent = mn.ativo ? mn.nome : (mn.nome + " (inativa)");
+        hudRefs.marca.classList.toggle("mp-hud-warn", !mn.ativo);
+      } else {
+        hudRefs.marca.textContent = "Sem marca";
+        hudRefs.marca.classList.remove("mp-hud-warn");
+      }
+      hudRefs.marca.title = "Marca dos NOVOS projetos (B alterna). Não altera o projeto atual.";
     }
     if (hudRefs.hint) {
       hudRefs.hint.style.display = p ? "" : "none";
@@ -843,6 +911,19 @@
       hudChamar({ type: "HUD_CYCLE_SCHEME" }, function (res) { showToast("Esquema: " + res.label); });
     } else if (acao === "music") {
       abrirSeletorMusica();
+    } else if (acao === "overlay") {
+      hudChamar({ type: "HUD_CYCLE_OVERLAY" }, function (res) { showToast("Overlay: " + res.label); });
+    } else if (acao === "marca") {
+      hudChamar({ type: "HUD_CYCLE_MARCA" }, function (res) {
+        showToast("Novos projetos: " + (res.label || "Sem marca"));
+      });
+    } else if (acao === "music_mode") {
+      hudChamar({ type: "HUD_CYCLE_MUSIC_MODE" }, function (res) {
+        var txt = (res.trilha_fundo === "none" || res.trilha_fundo === "Sem musica")
+          ? "Sem música"
+          : "Música: " + hudResumir(res.label, 3, 20) + " · " + res.modo_label;
+        showToast(txt);
+      });
     } else if (acao === "add_item") {
       hudAdicionarItem();
     } else if (acao === "generate") {
@@ -904,10 +985,17 @@
     hudTecla(btnVideo, "V");
     box.appendChild(btnVideo);
 
+    var btnMarca = hudCardEstado(HUD_ID + "_marca", "Marca");
+    btnMarca.title = "Marca para os NOVOS projetos (atalho: B). Não altera o projeto atual.";
+    btnMarca.addEventListener("click", function () { hudExecutarAtalho("marca"); });
+    hudTecla(btnMarca, "B");
+    box.appendChild(btnMarca);
+
     var btnMusica = hudCardEstado(HUD_ID + "_music", "Música");
-    btnMusica.title = "Escolher a música de fundo (atalho: M)";
+    btnMusica.title = "M escolher música · O alternar modo (100% / baixa / sem)";
     btnMusica.addEventListener("click", function () { abrirSeletorMusica(); });
     hudTecla(btnMusica, "M");
+    hudTecla(btnMusica, "O");
     box.appendChild(btnMusica);
 
     var btnGerar = hudBotao(HUD_ID + "_generate", "mp-hud-card mp-hud-action", "Gerar Vídeo");
@@ -919,19 +1007,20 @@
     var hint = document.createElement("div");
     hint.id = HUD_ID + "_hint";
     hint.className = "mp-hud-hint";
-    hint.textContent = "Z início · X fim · Enter título";
+    hint.textContent = "Z início · X fim · Enter título · A overlay · O modo · B marca · Ç painel";
     hint.style.display = "none";
     box.appendChild(hint);
 
     var mp = hudBotao("__mp_" + EMBED_PREFIX + "_embed_toggle", "", "MP");
-    mp.title = "Abrir/fechar painel MoviePy na página\nAtalhos: N novo ranking · V novo vídeo · T título · C cor · E esquema · M música · I + item · G gerar · Z/X/Enter corte";
-    mp.addEventListener("click", function () { if (embedOpen) closeEmbed(); else openEmbed(); });
+    mp.title = "Abrir/fechar painel MoviePy na página (atalho: Ç)\nAtalhos: N novo ranking · V novo vídeo · T título · C cor · E esquema · M música · O modo da música · A overlay · B marca · I + item · G gerar · Z/X/Enter corte";
+    mp.addEventListener("click", function () { toggleEmbed(); });
     box.appendChild(mp);
     embedToggle = mp;
 
     hudRefs = {
       root: box,
       music: btnMusica.querySelector(".mp-hud-val"),
+      marca: btnMarca.querySelector(".mp-hud-val"),
       hint: hint
     };
     appendToBody(box);
@@ -950,6 +1039,7 @@
     hudItensEl = null;
     embedWrap = null;
     embedToggle = null;
+    previewWrap = null;
     embedOpen = false;
     construirHud();
     hudRefresh();

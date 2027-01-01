@@ -36,11 +36,12 @@ from video_processor import (
     baixar_video, extrair_frame, gerar_titulo_clip,
     _get_video_duration, _video_id_from_url,
     _adicionar_hook, _adicionar_trilha_fundo,
-    _ydl_opts, mensagem_erro_download,
+    _ydl_opts, mensagem_erro_download, preparar_overlay_render,
 )
 import subtitles
 import narration
 import drive_uploader
+import marcas
 
 
 # ── Helpers de Paths ───────────────────────────────────────────────────────────
@@ -366,7 +367,29 @@ def _render_lista_png(ranking: dict, item: dict, posicao: int) -> str | None:
 
 # ── 3. Montar um item ──────────────────────────────────────────────────────────
 
+def titulo_visivel_no_video(ranking: dict) -> bool:
+    """False quando o preset da marca manda ocultar o título no vídeo.
+
+    O título continua valendo como nome do arquivo salvo; só não é desenhado.
+    Projeto legado (sem marca) mantém o título visível."""
+    marca = ranking.get("marca") if isinstance(ranking.get("marca"), dict) else None
+    if marca is None:
+        return True
+    valor = marca.get("mostrar_titulo")
+    if isinstance(valor, bool):
+        return valor
+    mid = marca.get("id")
+    try:
+        if mid:
+            return bool(marcas.obter_marca(str(mid)).get("mostrar_titulo", True))
+    except Exception:
+        pass
+    return True
+
+
 def _render_title_png(ranking: dict, item: dict) -> str | None:
+    if not titulo_visivel_no_video(ranking):
+        return None
     text = (ranking.get("titulo_geral") or "").strip()
     if not text:
         return None
@@ -466,7 +489,9 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     if LAYERED_TRANSITIONS:
         overlay_path_local = None
     else:
-        overlay_path_local = OVERLAYS.get(ranking.get("overlay", "1")) if ranking.get("overlay") else None
+        overlay_path_local = preparar_overlay_render(
+            OVERLAYS.get(ranking.get("overlay", "1"))
+        ) if ranking.get("overlay") else None
     video_y = int(item.get("video_y", VIDEO_Y_DEFAULT))
     
     # Link /shorts/ e /reel/ força shorts; "auto" usa a orientação real de `raw`
@@ -569,7 +594,7 @@ def montar_item(ranking: dict, item: dict, posicao: int, idx: int, emit) -> str 
     # No modo 50_50 mantemos o original em 1.0 (100% real, como diz o rótulo do painel).
     # Antes era 2.0 (+6 dB), o que fazia a música própria do clipe fonte soar como uma
     # segunda trilha por cima da trilha de fundo escolhida.
-    trilha_modo = ranking.get("trilha_modo", "50_50")
+    trilha_modo = ranking.get("trilha_modo", "100_musica")
     vol_base = 0.0 if trilha_modo == "100_musica" else 1.0
 
     # Narração do item
@@ -1089,6 +1114,7 @@ def montar_ranking(ranking: dict, emit) -> str | None:
     # item que acabamos de descartar como uma linha numerada sem clipe.
     # montar_ranking só lê `ranking`, nunca escreve, então a cópia rasa é segura.
     ranking = dict(ranking, itens=itens)
+    marca = ranking.get("marca") if isinstance(ranking.get("marca"), dict) else None
 
     # Ordena por posição final respeitando a ordem.
     # Montagem não ranqueia: os cortes saem sempre na ordem em que estão na lista.
@@ -1195,7 +1221,9 @@ def montar_ranking(ranking: dict, emit) -> str | None:
                 current_time = current_time + dur - transition_out_s
 
             # Generate overlay PNGs
-            overlay_path_local = OVERLAYS.get(ranking.get("overlay", "1")) if ranking.get("overlay") else None
+            overlay_path_local = preparar_overlay_render(
+                OVERLAYS.get(ranking.get("overlay", "1"))
+            ) if ranking.get("overlay") else None
             
             title_png = _render_title_png(ranking, itens_ordenados[0])  # Use title from ranking config
             
@@ -1308,10 +1336,15 @@ def montar_ranking(ranking: dict, emit) -> str | None:
 
     # Trilha de fundo
     musica = ranking.get("trilha_fundo")
+    if marca is not None:
+        permitidas = marca.get("musicas") or []
+        if musica and musica != "none" and musica not in permitidas:
+            print(f"[RANKING] trilha '{musica}' fora do preset da marca — não aplicada")
+            musica = None
     if musica and musica != "none":
         try:
             print(f"[RANKING] 🎵 Mixando trilha de fundo '{musica}'...")
-            _adicionar_trilha_fundo(final, musica, ranking.get("trilha_modo", "50_50"))
+            _adicionar_trilha_fundo(final, musica, ranking.get("trilha_modo", "100_musica"))
         except Exception as e:
             print(f"[ranking] trilha erro: {e}")
 
@@ -1328,13 +1361,31 @@ def montar_ranking(ranking: dict, emit) -> str | None:
         except Exception as e:
             print(f"[ranking] legenda erro: {e}")
 
-    # CTA Outro Final ('já segue nois ai' + Plinnnn)
-    try:
-        print(f"[RANKING] 🔉 Adicionando áudio CTA final...")
-        from video_processor import adicionar_cta_final_audio
-        adicionar_cta_final_audio(final)
-    except Exception as e:
-        print(f"[ranking] CTA final erro: {e}")
+    # CTA Outro Final: legado usa o áudio genérico; com marca só entra a
+    # locução vinculada no preset (se existir em sfx/), sem fallback nem ducking.
+    if marca is None:
+        try:
+            print(f"[RANKING] 🔉 Adicionando áudio CTA final...")
+            from video_processor import adicionar_cta_final_audio
+            adicionar_cta_final_audio(final)
+        except Exception as e:
+            print(f"[ranking] CTA final erro: {e}")
+    else:
+        locucao = marca.get("locucao_final")
+        if locucao:
+            voz_path = marcas.resolver_locucao_final(locucao)
+            if voz_path:
+                try:
+                    print(f"[RANKING] 🔉 Adicionando locução final da marca '{locucao}'...")
+                    from video_processor import adicionar_cta_final_audio
+                    adicionar_cta_final_audio(final, voz=voz_path)
+                except Exception as e:
+                    print(f"[ranking] locução final erro: {e}")
+            else:
+                print(
+                    f"[ranking] locução final vinculada ausente/inválida em sfx/: "
+                    f"{locucao} — CTA não aplicado"
+                )
 
     # Normalização final de loudness
     if not RANKING_NORMALIZAR_AUDIO_FINAL:
@@ -1357,22 +1408,35 @@ def montar_ranking(ranking: dict, emit) -> str | None:
     if not clean_title:
         clean_title = f"ranking_{ranking.get('id')}"
         
-    final_rename = os.path.join(OUTPUT_DIR, f"{clean_title}.mp4")
-    try:
-        if os.path.exists(final_rename):
-            try: os.unlink(final_rename)
-            except OSError: pass
-        shutil.move(final, final_rename)
-        final = final_rename
-    except Exception as e:
-        print(f"[ranking] falha ao mover arquivo final: {e}, tentando copia...")
+    if marca is not None:
+        origem_final = final
         try:
-            shutil.copy2(final, final_rename)
-            try: os.unlink(final)
-            except OSError: pass
+            final = marcas.mover_clip_para_marca(
+                origem_final,
+                marca.get("pasta", ""),
+                clean_title,
+                anteriores=[ranking.get("output_path"), ranking.get("output_anterior")],
+            )
+        except Exception as e:
+            print(f"[ranking] falha ao salvar clip na pasta da marca: {e}")
+            return None
+    else:
+        final_rename = os.path.join(OUTPUT_DIR, f"{clean_title}.mp4")
+        try:
+            if os.path.exists(final_rename):
+                try: os.unlink(final_rename)
+                except OSError: pass
+            shutil.move(final, final_rename)
             final = final_rename
-        except Exception as e2:
-            print(f"[ranking] falha na copia tambem: {e2}, arquivo em: {final}")
+        except Exception as e:
+            print(f"[ranking] falha ao mover arquivo final: {e}, tentando copia...")
+            try:
+                shutil.copy2(final, final_rename)
+                try: os.unlink(final)
+                except OSError: pass
+                final = final_rename
+            except Exception as e2:
+                print(f"[ranking] falha na copia tambem: {e2}, arquivo em: {final}")
 
     print("\n" + "="*80)
     print(f"[PROCESSADOR] 🎉 RANKING CONCLUÍDO COM SUCESSO!")

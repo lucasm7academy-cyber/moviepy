@@ -143,6 +143,27 @@
       e.preventDefault();
       e.stopPropagation();
       emit("HUD_SHORTCUT", { action: "generate" });
+    } else if (key === "a") {
+      // A cicla o overlay/mascara do projeto ativo.
+      e.preventDefault();
+      e.stopPropagation();
+      emit("HUD_SHORTCUT", { action: "overlay" });
+    } else if (key === "o") {
+      // O alterna o modo da musica: 100% -> baixa (50_50) -> sem musica.
+      e.preventDefault();
+      e.stopPropagation();
+      emit("HUD_SHORTCUT", { action: "music_mode" });
+    } else if (key === "b") {
+      // B alterna a marca dos NOVOS projetos (local da extensão); não altera o
+      // projeto atual nem os atalhos oficiais do YouTube.
+      e.preventDefault();
+      e.stopPropagation();
+      emit("HUD_SHORTCUT", { action: "marca" });
+    } else if (key === "ç") {
+      // Cedilha abre/fecha o painel embutido (MP), sem mexer nos atalhos do YouTube.
+      e.preventDefault();
+      e.stopPropagation();
+      emit("TOGGLE_EMBED");
     }
   }, true);
 })();

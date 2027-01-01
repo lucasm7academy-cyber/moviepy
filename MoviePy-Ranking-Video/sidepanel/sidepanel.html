@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MoviePy</title>
+    <script src="mode-init.js"></script>
     <link rel="stylesheet" href="sidepanel.css" />
   </head>
   <body>
@@ -19,7 +20,13 @@
               <span class="conn-msg" id="connMsg">Verificando...</span>
             </div>
           </header>
-          <div class="shortcut-hint">N novo ranking · V novo vídeo · T título · C cor · G gerar</div>
+          <div class="marca-nova-row" id="marcaNovaRow">
+            <label for="marcaNovaSelect" class="field-label" title="Marca aplicada aos NOVOS projetos (atalho B)">Marca · novos</label>
+            <select id="marcaNovaSelect" class="select-field marca-nova-select" title="Marca para os NOVOS projetos (atalho B). Não altera o projeto atual." aria-label="Marca para os novos projetos">
+              <option value="">Sem marca</option>
+            </select>
+          </div>
+          <div class="shortcut-hint">N novo ranking · V novo vídeo · T título · C cor · G gerar · B marca</div>
 
           <!-- Projeto -->
           <section class="section-card">
@@ -81,6 +88,28 @@
                   <option value="colorido">Colorido</option>
                 </select>
               </div>
+              <div class="field" id="overlayField">
+                <label for="globalOverlaySelect" class="field-label">Overlay</label>
+                <select id="globalOverlaySelect" class="select-field">
+                  <option value="">Nenhum</option>
+                </select>
+              </div>
+            </div>
+            <div class="height-row">
+              <div class="field">
+                <div class="row-between">
+                  <label for="globalTitleYInput" class="field-label">Altura do título</label>
+                  <span class="range-value" id="globalTitleYVal">220px</span>
+                </div>
+                <input type="range" id="globalTitleYInput" min="50" max="700" step="5" value="220" />
+              </div>
+              <div class="field" id="globalItensYField">
+                <div class="row-between">
+                  <label for="globalItensYInput" class="field-label">Altura da lista</label>
+                  <span class="range-value" id="globalItensYVal">820px</span>
+                </div>
+                <input type="range" id="globalItensYInput" min="200" max="1500" step="5" value="820" />
+              </div>
             </div>
           </section>
 
@@ -123,6 +152,13 @@
                 <button type="button" id="btnSyncTrimInicio" class="btn btn-mini" title="Usar o tempo atual da aba como início">Início da aba</button>
                 <button type="button" id="btnSyncTrimFim" class="btn btn-mini" title="Usar o tempo atual da aba como fim">Fim da aba</button>
               </div>
+            </div>
+            <div class="field" id="videoYField">
+              <div class="row-between">
+                <label for="videoYInput" class="field-label">Altura do vídeo</label>
+                <span class="range-value" id="videoYVal">150px</span>
+              </div>
+              <input type="range" id="videoYInput" min="-800" max="800" step="10" value="150" />
             </div>
           </section>
 
