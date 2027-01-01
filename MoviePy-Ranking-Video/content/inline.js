@@ -39,6 +39,13 @@
     return Number.isFinite(tm) ? tm : null;
   }
 
+  function getDuration() {
+    var video = getActiveVideo();
+    if (!video) return null;
+    var dur = Number(video.duration);
+    return Number.isFinite(dur) && dur > 0 ? dur : null;
+  }
+
   function overlayAberto() {
     var el = document.getElementById("__mp_rank_title_overlay");
     return !!(el && String(el.className || "").split(/\s+/).indexOf("show") >= 0);
@@ -96,7 +103,13 @@
 
     var key = e.key.toLowerCase();
 
-    if (key === "z") {
+    // Barra invertida (tecla ao lado do Z no ABNT2): seleciona o vídeo inteiro
+    // (0.0 até a duração) como um corte, sem precisar marcar Z e X.
+    if (key === "\\" || key === "|" || e.code === "Backslash" || e.code === "IntlBackslash" || e.keyCode === 220 || e.keyCode === 226) {
+      e.preventDefault();
+      e.stopPropagation();
+      emit("FULL_VIDEO", { duration: getDuration() });
+    } else if (key === "z") {
       e.preventDefault();
       e.stopPropagation();
       var t = getTime();

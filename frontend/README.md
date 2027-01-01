@@ -83,9 +83,12 @@ permanecem no diretório, mas não são montados pelo `App.tsx` atual.
    alterações` (POST/PUT explícitos, sem autosave e sem `applyPatch` no projeto
    selecionado). Campos: nome (obrigatório), pasta de clipes somente leitura
    `clips/{pasta}/` (calculada pelo servidor), fonte entre as já aceitas no app,
-   overlays permitidos (múltipla escolha, miniaturas de `/api/overlays`) e
-   overlay padrão (o primeiro marcado vira padrão automaticamente; remover o
-   padrão escolhe outro permitido; o select só lista permitidos), trilhas permitidas (seleção múltipla de arquivos `file` de
+   máscaras da marca (múltipla escolha, miniaturas de `/api/overlays` e campo
+   `Enviar PNG` que faz POST em `/api/overlays`, atualiza a lista e já marca a
+   nova máscara no rascunho) e overlay padrão (o select lista todas as máscaras
+   da pasta, não só as permitidas; escolher uma aqui também a marca como
+   permitida; o primeiro marcado vira padrão automaticamente e remover o padrão
+   escolhe outro permitido), trilhas permitidas (seleção múltipla de arquivos `file` de
    `GET /api/music`, rótulos locais) e locução final (`Nenhuma` ou arquivo de
    `GET /api/sfx`, colocado manualmente na pasta `sfx/` do app; sem upload).
    Checkbox **Mostrar título no vídeo** (`mostrar_titulo`): desligado mantém o
@@ -100,8 +103,10 @@ permanecem no diretório, mas não são montados pelo `App.tsx` atual.
    rascunho sobre o `SampleStage`, chips e resumo de trilhas, locução e pasta),
    sem ler o projeto em "Aplicar em". Fora do modo marca, um projeto
    ranking/montagem que tenha `marca` (snapshot) ganha a seção "Trilha do
-   projeto" com apenas `Sem música` + as trilhas do snapshot; projeto sem marca
-   mantém o comportamento legado. A prévia do projeto marcado mostra o chip
+   projeto" com apenas `Sem música` + as trilhas do snapshot; a seção "Máscaras
+   e overlays" também filtra pelas máscaras do snapshot e explica que editar o
+   preset só vale para novos projetos. Projeto sem marca mantém o comportamento
+   legado. A prévia do projeto marcado mostra o chip
    `Marca`. Novos projetos herdam o preset no backend ao serem criados com
    `marca_id` (a extensão usa um seletor local de marca); editar o preset nunca
    altera projetos já criados.

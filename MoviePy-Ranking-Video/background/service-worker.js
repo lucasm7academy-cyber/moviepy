@@ -758,7 +758,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END") {
+  if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END" || message.type === "SHORTCUT_FULL_VIDEO") {
     enfileirarPending(async () => {
       const { lastRankingId } = await chrome.storage.local.get("lastRankingId");
       const ridAtual = lastRankingId || "";
@@ -777,10 +777,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       p.rid = ridAtual;
       if (vid) p.videoId = vid;
       else if (projetoMudou || videoMudou) p.videoId = "";
-      const t = numeroValido(message.time);
-      if (t !== null) {
-        if (message.type === "SHORTCUT_TRIM_START") p.inicio = t;
-        else p.fim = t;
+      if (message.type === "SHORTCUT_FULL_VIDEO") {
+        const duracao = numeroValido(message.duration);
+        p.inicio = 0;
+        p.fim = duracao !== null && duracao > 0 ? duracao : null;
+      } else {
+        const t = numeroValido(message.time);
+        if (t !== null) {
+          if (message.type === "SHORTCUT_TRIM_START") p.inicio = t;
+          else p.fim = t;
+        }
       }
       await setPending(p);
       return { ok: true };

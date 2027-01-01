@@ -20,7 +20,7 @@ título. No cabeçalho, a linha **Marca · novos** escolhe a marca aplicada aos
 | --- | --- |
 | `manifest.json` | Manifest V3: permissões `storage`, `sidePanel`, `scripting`, `activeTab`, `tabs`; hosts `localhost`, `youtube.com`, `youtu.be` |
 | `background/service-worker.js` | Abre o side panel ao clicar no ícone; salva cortes Z/X/Enter e executa as ações do HUD (criar ranking/vídeo, cor, esquema, música, overlay, marca dos novos projetos, itens, título, fila) direto no backend |
-| `content/content.js` + `content.css` + `inline.js` | Desenha o HUD de cards na página do YouTube e a caixinha central de título; atalhos N/V/T/C/E/M/I/G/Z/X/A/O/B/Ç; Ç abre/fecha o painel embutido e o preview flutuante à esquerda (`#__mp_rank_preview`) |
+| `content/content.js` + `content.css` + `inline.js` | Desenha o HUD de cards na página do YouTube e a caixinha central de título; atalhos N/V/T/C/E/M/I/G/Z/X/\/A/O/B/Ç; `\` captura o vídeo inteiro (0.0 → duração) e abre o título; Ç abre/fecha o painel embutido e o preview flutuante à esquerda (`#__mp_rank_preview`) |
 | `sidepanel/sidepanel.html` / `sidepanel.css` / `sidepanel.js` / `mode-init.js` | Painel enxuto: cabeçalho com status e seletor **Marca · novos**, Projeto (select + Novo Ranking/Novo Vídeo), Título (autosave), Música, Layout/Cor/Esquema, Itens, editor do item (Título do item + Recorte + Altura do vídeo) e preview 9:16; com `?preview=1` (classe `mpp-preview-only`) mostra só o preview, sem controles, para o iframe flutuante da página (`mode-init.js` aplica a classe antes do CSS, sem script inline bloqueado pela CSP) |
 | `sidepanel/preview.html` + `preview.js` | Preview 9:16 legado em página isolada (sem uso no fluxo atual; o preview flutuante usa `sidepanel.html?preview=1`) |
 | `fonts/` e `icons/` | Fontes do preview e ícones da extensão |
@@ -60,7 +60,7 @@ título. No cabeçalho, a linha **Marca · novos** escolhe a marca aplicada aos
 - Atalhos do painel (também com Alt): **N** cria novo ranking, **V** cria novo
   vídeo (ambos focam o Título Geral), **T** rola até o Título Geral, **C** cicla
   as 7 cores (PATCH `cor_titulo`), **G** gera o vídeo e volta ao topo com foco
-  em **Novo Ranking**, sem criar projeto; **Z/X/E/M/I/B** também são
+  em **Novo Ranking**, sem criar projeto; **Z/X/\/E/M/I/B** também são
   encaminhados. Com foco no painel e aba do YouTube ativa, os atalhos são
   encaminhados para a página (ver abaixo). A tecla **B** não conflita com
   atalhos oficiais do YouTube nem com os do repo; Ctrl/Alt/Meta/repeat são
@@ -74,13 +74,14 @@ título. No cabeçalho, a linha **Marca · novos** escolhe a marca aplicada aos
   com o painel fechado), **Música**
   (mostra as primeiras palavras da trilha + modo `100%`/`baixa`/`sem`,
   badges M/O), **Gerar Vídeo**, uma linha curta
-  `Z início · X fim · Enter título · A overlay · O modo · B marca · Ç painel` e **MP**
+  `Z início · X fim · \ vídeo inteiro · Enter título · A overlay · O modo · B marca · Ç painel` e **MP**
   (abre/fecha o painel embutido, atalho **Ç**). Junto com o painel embutido
   (lateral direita), **Ç** abre do outro lado da tela — à esquerda, fixo,
   `pointer-events:none` — um iframe só de preview 9:16
   (`#__mp_rank_preview`, `sidepanel.html?preview=1`); fechar o painel no
-  **Ç** remove o preview junto. O preview flutuante acompanha **Z**/**X** na
-hora: mostra o frame do ponto capturado, mesmo antes do Enter salvar o item.
+  **Ç** remove o preview junto. O preview flutuante acompanha **Z**/**X** e
+**\\** na hora: mostra o frame do ponto capturado (ou o início no vídeo
+inteiro), mesmo antes do Enter salvar o item.
 Com marca cujo snapshot tem `mostrar_titulo: false`, o título do projeto não
 aparece no preview (nem no vídeo renderizado), mas continua sendo usado como
 nome do arquivo salvo.
@@ -109,7 +110,11 @@ O iframe do painel embutido usa
   ou clique, **Esc**/**Pular**; salva `trilha_fundo` e fixa
   `trilha_modo: "100_musica"`. Depois disso é só cortar:
   **Z** início, **X** fim, **Enter** título do item (o SW cria/atualiza a
-  posição e limpa o pending) e repetir para o próximo corte; **G** (**Gerar
+  posição e limpa o pending) e repetir para o próximo corte. **\\** (barra
+  invertida, tecla ao lado do Z no ABNT2) captura o **vídeo inteiro** de uma vez
+  (0.0 → duração do player) e já abre a caixinha de título — equivale a Z no
+  início + X no fim sem precisar marcar os dois; envia `SHORTCUT_FULL_VIDEO` e
+  o backend sanitiza o fim contra a duração real do link. **G** (**Gerar
   Vídeo**) enfileira o projeto (`POST /api/ranking/{rid}/queue`) e libera o
   próximo N/V. **T** renomeia o título do projeto ativo (`PATCH titulo_geral`),
   **C** cicla a cor, **E** o esquema, **M** abre o seletor de música, **A**
@@ -165,10 +170,10 @@ O iframe do painel embutido usa
   grava `chrome.storage.local.panelEditing = {rid, pos}` ao clicar num card ou
   em `+ Nova posição`; o SW atualiza essa posição em vez de criar outra e
   limpa `panelEditing`. Sem `panelEditing`, o SW reaproveita a última posição
-  se estiver vazia (sem link/título) ou cria uma nova. O pending de Z/X guarda
-  `rid`/`videoId` e é zerado ao trocar de projeto ou vídeo. Quando o painel
-  está no modo sequencial (`planejandoNovo`), Z/X só espelham o tempo no
-  preview e não gravam sobre o item anterior.
+  se estiver vazia (sem link/título) ou cria uma nova. O pending de Z/X/`\`
+  guarda `rid`/`videoId` e é zerado ao trocar de projeto ou vídeo. Quando o
+  painel está no modo sequencial (`planejandoNovo`), Z/X/`\` só espelham o
+  tempo no preview e não gravam sobre o item anterior.
 - Duração do link: `POST /api/ranking/items/duracao`; frames de preview:
   `GET /api/frame?url=` e `GET /api/ranking/{rid}/frame?posicao=`.
 - Renderização: `POST /api/ranking/{rid}/queue` e `POST /api/ranking/process`;

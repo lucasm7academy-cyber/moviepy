@@ -1,6 +1,7 @@
+import { useRef, useState } from 'react'
 import {
   AlertCircle, Check, FolderOpen, Loader2, Music, Pencil, Plus, Power,
-  RefreshCw, RotateCcw, Save, Tag, X,
+  RefreshCw, RotateCcw, Save, Tag, Upload, X,
 } from 'lucide-react'
 import type { Marca, MusicItem, OverlayInfo, SfxItem } from '../api'
 import { marcaOptionLabel, pastaLabel, trilhaLabel, type MarcaDraft } from '../marcas'
@@ -136,6 +137,7 @@ export interface MarcaEditorProps {
   musicas:      MusicItem[]
   sfx:          SfxItem[]
   onPatch:      (patch: Partial<MarcaDraft>) => void
+  onUploadOverlay: (file: File) => Promise<OverlayInfo>
   onSave:       () => void
   onDiscard:    () => void
   onToggleAtivo:() => void
@@ -143,15 +145,19 @@ export interface MarcaEditorProps {
 
 export function MarcaEditor({
   draft, original, dirty, busy, error, overlays, fontes, musicas, sfx,
-  onPatch, onSave, onDiscard, onToggleAtivo,
+  onPatch, onUploadOverlay, onSave, onDiscard, onToggleAtivo,
 }: MarcaEditorProps) {
   const fonteConhecida = fontes.some(f => f.label === draft.fonte)
   const fonteInfo = fontes.find(f => f.label === draft.fonte) ?? fontes[0] ?? null
+  const overlayFileRef = useRef<HTMLInputElement>(null)
+  const [overlayUploading, setOverlayUploading] = useState(false)
+  const [overlayUploadError, setOverlayUploadError] = useState<string | null>(null)
 
   const overlaysExtras = [...new Set([
     ...draft.overlays,
     ...(draft.overlay ? [draft.overlay] : []),
   ])].filter(id => !overlays.some(o => o.id === id))
+  const totalOverlays = overlays.length + overlaysExtras.length
 
   const musicFiles = new Set(musicas.map(m => m.file))
   const musicasExtras = draft.musicas.filter(file => !musicFiles.has(file))
@@ -178,6 +184,32 @@ export function MarcaEditor({
       overlay: id,
       overlays: draft.overlays.includes(id) ? draft.overlays : [...draft.overlays, id],
     })
+  }
+
+  async function handleOverlayFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith('.png')) {
+      setOverlayUploadError('Selecione um arquivo PNG.')
+      return
+    }
+    setOverlayUploading(true)
+    setOverlayUploadError(null)
+    try {
+      const novo = await onUploadOverlay(file)
+      const overlaysAtuais = draft.overlays.includes(novo.id)
+        ? draft.overlays
+        : [...draft.overlays, novo.id]
+      onPatch({
+        overlays: overlaysAtuais,
+        overlay: draft.overlay ?? novo.id,
+      })
+    } catch (err) {
+      setOverlayUploadError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setOverlayUploading(false)
+    }
   }
 
   function toggleMusica(file: string) {
@@ -298,30 +330,72 @@ export function MarcaEditor({
               id="marca-overlay-padrao"
               value={draft.overlay ?? ''}
               onChange={e => setOverlayPadrao(e.target.value)}
-              disabled={busy || draft.overlays.length === 0}
+              disabled={busy || overlayUploading || totalOverlays === 0}
               className={`${FIELD} cursor-pointer`}
             >
-              {draft.overlays.length === 0 && (
-                <option value="">Nenhum overlay marcado abaixo</option>
+              {draft.overlay === null && (
+                <option value="" disabled>
+                  {totalOverlays === 0 ? 'Nenhuma máscara na pasta' : 'Selecione uma máscara…'}
+                </option>
               )}
-              {draft.overlays.map(id => (
-                <option key={id} value={id}>Overlay {id}</option>
+              {overlays.map(ov => (
+                <option key={ov.id} value={ov.id}>
+                  Overlay {ov.id}{ov.exists ? '' : ' (sem arquivo)'}
+                </option>
+              ))}
+              {overlaysExtras.map(id => (
+                <option key={id} value={id}>Overlay {id} (não encontrado)</option>
               ))}
             </select>
             <p className="text-[10px] text-muted leading-snug">
-              Aplicado automaticamente nos novos projetos da marca. Escolher aqui também inclui o overlay na lista de permitidos.
+              Aplicado automaticamente nos novos projetos da marca. A lista mostra todas as máscaras disponíveis; escolher aqui também inclui a máscara na lista de permitidas abaixo.
             </p>
           </div>
         </div>
 
         {/* Overlays alternativos */}
         <div className="border-t border-border/50 pt-3.5 space-y-2">
-          <p id="marca-overlays-label" className="text-[11px] font-semibold text-white/90">
-            Overlays permitidos nos projetos
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p id="marca-overlays-label" className="text-[11px] font-semibold text-white/90">
+              Máscaras da marca
+            </p>
+            <span className="text-[10px] text-muted">
+              {draft.overlays.length === 0
+                ? 'Nenhuma selecionada'
+                : `${draft.overlays.length} de ${totalOverlays} selecionada${draft.overlays.length === 1 ? '' : 's'}`}
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              <input
+                ref={overlayFileRef}
+                type="file"
+                accept="image/png,.png"
+                onChange={handleOverlayFile}
+                disabled={busy || overlayUploading}
+                className="hidden"
+                aria-label="Enviar overlay PNG"
+              />
+              <button
+                type="button"
+                onClick={() => overlayFileRef.current?.click()}
+                disabled={busy || overlayUploading}
+                title="Enviar uma imagem PNG para assets/overlays e marcar para esta marca"
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card2 text-[11px] font-semibold text-muted hover:text-white hover:border-accent transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+              >
+                {overlayUploading
+                  ? <Loader2 size={12} className="animate-spin" />
+                  : <Upload size={12} />}
+                {overlayUploading ? 'Enviando…' : 'Enviar PNG'}
+              </button>
+            </div>
+          </div>
+          {overlayUploadError && (
+            <p role="alert" className="text-[10.5px] text-danger">
+              Não foi possível enviar o overlay: {overlayUploadError}
+            </p>
+          )}
           {overlays.length === 0 && overlaysExtras.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-[11px] text-muted">
-              Nenhum overlay encontrado na pasta de máscaras.
+              Nenhum overlay encontrado na pasta de máscaras. Envie um PNG pelo botão acima.
             </div>
           ) : (
             <div
@@ -402,7 +476,7 @@ export function MarcaEditor({
             </div>
           )}
           <p className="text-[10px] text-muted leading-snug">
-            Clique para marcar os overlays da marca (o padrão é aplicado automaticamente nos novos projetos; o primeiro marcado vira o padrão). Um overlay fora desta lista não é oferecido nos projetos da marca.
+            Todas as máscaras da pasta <code className="font-mono text-white/80">assets/overlays/</code> aparecem aqui. Clique nas miniaturas para marcar as que a marca pode usar (o padrão é aplicado nos novos projetos; o primeiro marcado vira o padrão). Um overlay fora desta lista não é oferecido nos projetos da marca.
           </p>
         </div>
 

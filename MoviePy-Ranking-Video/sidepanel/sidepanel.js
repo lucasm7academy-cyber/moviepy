@@ -916,10 +916,10 @@ function configurarMensagensPainel() {
         if (message.rid) activeRankingId = message.rid;
         if (message.posicao) activePositionEditing = Number(message.posicao);
       }
-      if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END") {
-        // Z/X: mostra o frame do ponto capturado no preview flutuante na hora,
+      if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END" || message.type === "SHORTCUT_FULL_VIDEO") {
+        // Z/X/\\: mostra o frame do ponto capturado no preview flutuante na hora,
         // mesmo antes do Enter salvar o item (o embed não tem preview visível).
-        const t = Number(message.time);
+        const t = message.type === "SHORTCUT_FULL_VIDEO" ? 0 : Number(message.time);
         const u = String(message.url || "").trim();
         if (Number.isFinite(t) && u) {
           triggerLivePreviewLoading(u, message.title || "", t);
@@ -935,8 +935,12 @@ function configurarMensagensPainel() {
       sendResponse({ painel: true });
       return false;
     }
-    // Atalhos Z/X da página: o service worker guarda o pending e cria o item
+    // Atalhos Z/X/\ da página: o service worker guarda o pending e cria o item
     // no Enter; o painel acompanha o mesmo tempo no editor/preview na hora.
+    if (message.type === "SHORTCUT_FULL_VIDEO") {
+      aplicarVideoInteiroNoPainel(message).catch((err) => console.error("Atalho vídeo inteiro no painel falhou:", err));
+      return false;
+    }
     if (message.type === "SHORTCUT_TRIM_START" || message.type === "SHORTCUT_TRIM_END") {
       aplicarTrimDoAtalho(message).catch((err) => console.error("Atalho Z/X no painel falhou:", err));
       return false;
@@ -1041,6 +1045,48 @@ function configurarMensagensPainel() {
 // Z/X chegam do content script (broadcast do runtime). O service worker guarda
 // o pending e cria/avança a posição no Enter; o painel espelha o tempo no item
 // em edição na hora (inclusive salvando o trim se o item já existe).
+async function aplicarVideoInteiroNoPainel(message) {
+  if (!message || !activeRankingId) return;
+  if (!activeRankingData) {
+    try { await loadRankingDetails(activeRankingId); } catch (e) { /* ignore */ }
+  }
+  if (!activeRankingData) return;
+  const dur = Number(message.duration);
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  const msgUrl = (message.url || currentTabVideoUrl || "").trim();
+  const msgTitle = message.title || currentTabVideoTitle || "";
+  if (msgUrl) currentTabVideoUrl = msgUrl;
+  if (msgTitle) currentTabVideoTitle = msgTitle;
+
+  const itens = activeRankingData.itens || [];
+  const seq = itens.length === 0 || planejandoNovo || !activePositionEditing ||
+    !itens.some((it) => it.posicao === activePositionEditing);
+  if (seq) {
+    if (msgUrl) triggerLivePreviewLoading(msgUrl, msgTitle || itemTitleInput.value.trim(), 0);
+    showStatusMessage(`Vídeo inteiro: 0.0s — ${dur.toFixed(1)}s`, "success");
+    return;
+  }
+  const item = itens.find((it) => it.posicao === activePositionEditing);
+  if (!item) return;
+  if (item.link && msgUrl && !sameVideoUrl(item.link, msgUrl)) return;
+  if (!item.link && msgUrl) {
+    itemUrlInput.value = msgUrl;
+    item.link = msgUrl;
+    editorDuracaoReal = null;
+    editorDuracaoUrl = msgUrl;
+  }
+  if (itemEditorSection.style.display === "none") itemEditorSection.style.display = "flex";
+  definirMaxSliders(dur);
+  trimInicioSlider.value = "0";
+  trimFimSlider.value = String(trimToStep(dur));
+  updateDoubleSlider(true);
+  item.trim_inicio_s = 0;
+  item.trim_fim_s = dur;
+  await saveCurrentItemEditorData();
+  if (msgUrl) triggerLivePreviewLoading(msgUrl, itemTitleInput.value.trim(), 0);
+  showStatusMessage(`Vídeo inteiro: 0.0s — ${dur.toFixed(1)}s (Posição #${activePositionEditing || 1})`, "success");
+}
+
 async function aplicarTrimDoAtalho(message) {
   if (!message || !activeRankingId) return;
   if (!activeRankingData) {
@@ -2889,7 +2935,7 @@ function abrirCriacaoGlobal(tipo) {
     const key = (e.key || "").toLowerCase();
     const comAlt = e.altKey;
     if ((!digitando && !comAlt) || comAlt) {
-      const teclasPagina = ["n", "v", "t", "c", "e", "m", "i", "g", "z", "x", "o", "a", "b", "ç"];
+      const teclasPagina = ["n", "v", "t", "c", "e", "m", "i", "g", "z", "x", "\\", "o", "a", "b", "ç"];
       if (!teclasPagina.includes(key)) return;
       // Com foco no painel, os atalhos pertencem à página do YouTube (mesma
       // caixa central de título, Z/X etc.). Sem aba do YouTube, cai no local.

@@ -491,14 +491,16 @@ export default function DesignPanel({ onToast, active = true }: Props) {
   const loadMarcas = useCallback(async () => {
     setMarcasLoading(true)
     try {
-      const [ms, mus, sfx] = await Promise.all([
+      const [ms, mus, sfx, ovs] = await Promise.all([
         api.listMarcas(),
         api.listMusic().catch(() => [] as MusicItem[]),
         api.listSfx().catch(() => [] as SfxItem[]),
+        api.overlays().catch(() => [] as OverlayInfo[]),
       ])
       setMarcas(ms)
       setMusicCatalog(mus)
       setSfxCatalog(sfx)
+      setOverlays(ovs)
       setMarcasLoadError(null)
       // Marca em edição sumiu da lista atualizada: fecha o editor em vez de apontar para algo morto.
       const editId = marcaEditingIdRef.current
@@ -756,6 +758,21 @@ export default function DesignPanel({ onToast, active = true }: Props) {
       setMarcaBusy(false)
     }
   }, [marcaBusy, marcaDirty, marcaEditando, marcaEditingId, onToast])
+
+  const handleUploadOverlayMarca = useCallback(async (file: File): Promise<OverlayInfo> => {
+    const novo = await api.uploadOverlay(file)
+    try {
+      setOverlays(await api.overlays())
+    } catch {
+      setOverlays(prev => {
+        const map = new Map(prev.map(o => [o.id, o]))
+        map.set(novo.id, novo)
+        return [...map.values()].sort((a, b) => Number(a.id) - Number(b.id))
+      })
+    }
+    onToast?.(`Overlay ${novo.id} enviado — salve a marca para guardar a escolha`, 'green')
+    return novo
+  }, [onToast])
 
   // Carrega os valores atuais do alvo: vídeo vem da lista; ranking busca o detalhe.
   useEffect(() => {
@@ -1272,6 +1289,7 @@ export default function DesignPanel({ onToast, active = true }: Props) {
               musicas={musicCatalog}
               sfx={sfxCatalog}
               onPatch={handlePatchMarcaDraft}
+              onUploadOverlay={handleUploadOverlayMarca}
               onSave={() => { void handleSaveMarca() }}
               onDiscard={handleDiscardMarca}
               onToggleAtivo={() => { void handleToggleAtivoMarca() }}
@@ -1548,8 +1566,16 @@ export default function DesignPanel({ onToast, active = true }: Props) {
           <Section
             icon={<Layers size={13} className="text-accent" />}
             title="Máscaras e overlays"
-            hint="A máscara fica por cima do vídeo, abaixo do título e da legenda"
+            hint={projectMarca
+              ? `Limitado ao snapshot da marca ${projectMarca.nome} — edite o preset acima para novos projetos`
+              : 'A máscara fica por cima do vídeo, abaixo do título e da legenda'}
           >
+            {projectMarca && (
+              <p className="text-[10px] text-muted leading-snug mb-2.5">
+                Este projeto foi criado com a marca {projectMarca.nome} e usa somente as máscaras marcadas no preset dela.
+                Para oferecer mais máscaras, edite o preset da marca acima: a mudança vale para novos projetos e não altera este projeto.
+              </p>
+            )}
             {projectOverlays.length === 0 ? (
               <div className="rounded-lg border border-dashed border-border px-3 py-5 text-center text-[11px] text-muted">
                 {projectMarca ? 'Nenhum overlay disponível no preset deste projeto.' : 'Nenhum overlay encontrado na pasta de máscaras.'}

@@ -95,6 +95,33 @@
     return Number.isFinite(tm) ? tm : null;
   }
 
+  function getVideoDuration() {
+    var vid = getActiveVideo();
+    if (!vid) return null;
+    var dur = Number(vid.duration);
+    return Number.isFinite(dur) && dur > 0 ? dur : null;
+  }
+
+  function capturarVideoInteiro(duracao) {
+    var dur = Number(duracao);
+    if (!Number.isFinite(dur) || dur <= 0) dur = getVideoDuration();
+    if (!Number.isFinite(dur) || dur <= 0) {
+      showToast("Não achei a duração deste vídeo");
+      return;
+    }
+    dur = Math.round(dur * 1000) / 1000;
+    var curUrl = window.location.href;
+    var curTitle = getPageTitle();
+    safeSendMessage({
+      type: "SHORTCUT_FULL_VIDEO",
+      duration: dur,
+      url: curUrl,
+      title: curTitle
+    });
+    showToast("Vídeo inteiro: 0.0s – " + dur.toFixed(1) + "s · Enter título");
+    showOverlay();
+  }
+
   // Título da página. Nos Shorts o document.title pode chegar como "YouTube"
   // antes do título real; tenta og:title/h1/renderer ativo como fallback.
   function getPageTitle() {
@@ -337,6 +364,7 @@
     if (key === "o") { hudExecutarAtalho("music_mode"); return; }
     if (key === "b") { hudExecutarAtalho("marca"); return; }
     if (key === "ç") { toggleEmbed(); return; }
+    if (key === "\\" || key === "|") { capturarVideoInteiro(); return; }
     var tm = getVideoTime();
     var curUrl = window.location.href;
     var curTitle = getPageTitle();
@@ -603,6 +631,8 @@
         title: currentTitle
       });
       showToast("Fim capturado: " + data.time.toFixed(1) + "s");
+    } else if (data.type === "FULL_VIDEO") {
+      capturarVideoInteiro(data.duration);
     } else if (data.type === "SHOW_OVERLAY") {
       showOverlay();
     } else if (data.type === "CYCLE_COLOR") {
@@ -1007,12 +1037,12 @@
     var hint = document.createElement("div");
     hint.id = HUD_ID + "_hint";
     hint.className = "mp-hud-hint";
-    hint.textContent = "Z início · X fim · Enter título · A overlay · O modo · B marca · Ç painel";
+    hint.textContent = "Z início · X fim · \\ vídeo inteiro · Enter título · A overlay · O modo · B marca · Ç painel";
     hint.style.display = "none";
     box.appendChild(hint);
 
     var mp = hudBotao("__mp_" + EMBED_PREFIX + "_embed_toggle", "", "MP");
-    mp.title = "Abrir/fechar painel MoviePy na página (atalho: Ç)\nAtalhos: N novo ranking · V novo vídeo · T título · C cor · E esquema · M música · O modo da música · A overlay · B marca · I + item · G gerar · Z/X/Enter corte";
+    mp.title = "Abrir/fechar painel MoviePy na página (atalho: Ç)\nAtalhos: N novo ranking · V novo vídeo · T título · C cor · E esquema · M música · O modo da música · A overlay · B marca · I + item · G gerar · Z/X/Enter corte · \\ vídeo inteiro";
     mp.addEventListener("click", function () { toggleEmbed(); });
     box.appendChild(mp);
     embedToggle = mp;
